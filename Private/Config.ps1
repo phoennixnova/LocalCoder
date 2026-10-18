@@ -29,6 +29,7 @@ $script:ConfigDefaults = [ordered]@{
         Credential      = [ordered]@{ Source = 'none' }
     }
     Aider                = [ordered]@{
+        Exe        = 'aider'
         EditFormat = 'diff'
         MapTokens  = 1024
         ExtraArgs  = @()
