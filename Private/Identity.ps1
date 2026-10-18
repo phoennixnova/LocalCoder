@@ -78,11 +78,11 @@ function Get-LocalCoderRepoFacts {
     # a linked worktree). Returns $null when $Path is not in a git repo.
     param([string]$Path = (Get-Location).Path)
     $common = Invoke-Git $Path rev-parse --path-format=absolute --git-common-dir
-    if ($LASTEXITCODE -ne 0 -or -not $common) { return $null }
+    if ($script:LastGit.ExitCode -ne 0 -or -not $common) { return $null }
     $common = "$($common | Select-Object -First 1)".Trim()
     $root = Split-Path -Parent ([IO.Path]::GetFullPath($common))
     $origin = Invoke-Git $root config --get remote.origin.url
-    if ($LASTEXITCODE -ne 0) { $origin = $null }
+    if ($script:LastGit.ExitCode -ne 0) { $origin = $null }
     [pscustomobject]@{
         RepoRoot = $root
         Origin   = if ($origin) { "$($origin | Select-Object -First 1)".Trim() } else { $null }
