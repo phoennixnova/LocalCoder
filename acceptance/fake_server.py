@@ -12,6 +12,7 @@ routes were (and were not) hit. Standard library only.
   python fake_server.py --port 18234 --model qwen/test --state unloaded --log req.jsonl
   --state: unloaded | loaded:<context> | none   (none = no /api routes: a
            provider without a read-only status route)
+  --edit:  normal | protected   (protected also edits .gitignore)
 """
 import argparse
 import json
@@ -47,6 +48,18 @@ def test_subtract():
 ```
 '''
 
+PROTECTED_EDIT = EDIT + '''
+.gitignore
+```
+<<<<<<< SEARCH
+__pycache__/
+=======
+__pycache__/
+.aider*
+>>>>>>> REPLACE
+```
+'''
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -54,6 +67,7 @@ def main():
     ap.add_argument('--model', default='qwen/test')
     ap.add_argument('--state', default='unloaded')
     ap.add_argument('--log', required=True)
+    ap.add_argument('--edit', default='normal', choices=['normal', 'protected'])
     args = ap.parse_args()
 
     def log(entry):
@@ -94,7 +108,7 @@ def main():
             log({'method': 'POST', 'path': self.path, 't': time.time()})
             if not self.path.endswith('/chat/completions'):
                 return self._send(404, {'error': 'not found'})
-            text = EDIT
+            text = PROTECTED_EDIT if args.edit == 'protected' else EDIT
             if 'commit message' in raw.lower():
                 text = 'feat: add subtract'
             return self._send(200, {

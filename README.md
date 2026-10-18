@@ -1,0 +1,263 @@
+# LocalCoder
+
+A local model takes mechanical coding tasks from a GitHub Issue queue, works in
+a git worktree outside the project, runs the project's tests, and opens a PR.
+A human (or Claude) reviews and runs the merge gate. Nothing merges itself.
+
+LocalCoder is a PowerShell module that lives **once**, here, and serves every
+project. It writes **nothing into the projects it works on**: no config, no
+conventions file, no Aider dotfiles, no `.gitignore` entries. Removing it from a
+project is one command, and a verify command confirms the repo is exactly as it
+was.
+
+[BEHAVIOR.md](BEHAVIOR.md) is the binding specification. Every rule in it came
+from a real failure; read it before changing anything here.
+
+- [Requirements](#requirements)
+- [Install and import](#install-and-import)
+- [Register, update, remove a project](#register-update-remove-a-project)
+- [Daily use](#daily-use)
+- [Configuration](#configuration)
+- [Providers and credentials](#providers-and-credentials)
+- [Footprint: what touches the repo, and what does not](#footprint-what-touches-the-repo-and-what-does-not)
+- [Tests and acceptance](#tests-and-acceptance)
+
+## Requirements
+
+- Windows, PowerShell 7 (`pwsh`) or Windows PowerShell 5.1.
+- `git`, the GitHub CLI `gh` (logged in), and [Aider](https://aider.chat) on
+  `PATH` (or set `Aider.Exe` in the project config).
+- An inference server: LM Studio locally, or any OpenAI-compatible endpoint.
+
+**Execution policy.** Importing a module runs its `.psm1`, which an execution
+policy of `Restricted` (the Windows PowerShell 5.1 default) blocks. PowerShell 7
+defaults to `RemoteSigned` and works as is. On 5.1, either use `pwsh`, or allow
+local scripts for your user yourself:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+LocalCoder never changes this for you.
+
+## Install and import
+
+Clone this repo to `X:\` (projects, worktrees and this tool live on `X:\`):
+
+```powershell
+git clone https://github.com/phoennixnova/LocalCoder.git X:\dev\LocalCoder
+Import-Module X:\dev\LocalCoder\LocalCoder.psd1
+```
+
+To have the commands in every session, add that `Import-Module` line to your
+`$PROFILE` yourself; nothing here edits your profile. Updating the tool is
+`git -C X:\dev\LocalCoder pull` - every project picks it up, because nothing was
+copied anywhere.
+
+## Register, update, remove a project
+
+**Register** (from anywhere; `-RepoRoot` defaults to the current directory):
+
+```powershell
+Register-LocalCoderProject -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -SetupCommand 'npm.cmd ci' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
+```
+
+`Install.ps1` does the same with the module imported for you:
+
+```powershell
+X:\dev\LocalCoder\Install.ps1 -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
+```
+
+Registering creates tool-side state in `<home>\<project-id>\`, where `<home>`
+is `$env:LOCALCODER_HOME` or, by default, `projects\` under this module (which
+this repo's `.gitignore` excludes):
+
+| File | What it is |
+|---|---|
+| `project.psd1` | The one config file for the project. Edit it freely. |
+| `conventions.md` | Read-only context for the worker (from `templates\`). Edit it. |
+| `baseline.json` | Footprint snapshot taken at first registration. |
+| `aider\` | Aider's config, model settings and metadata - regenerated every run. |
+| `logs\` | Prompts, Aider output and history, setup and test logs, per task. |
+
+It also creates the four state labels on GitHub (`-SkipLabels` to skip). The
+GitHub repo is derived from a `github.com` origin, or pass `-GitHubRepo owner/name`.
+
+**How a project is identified.** The normalised `origin` URL wins; the repo's
+main toplevel path is the fallback for a repo with no origin and the
+tie-breaker if two registrations share an origin. Origin survives moving or
+re-cloning the checkout. The main toplevel is found with `--git-common-dir`, so
+every command resolves the same project from the main checkout, any
+subdirectory, or a task worktree. Every command also takes `-Project` (an id, a
+name, or a path inside the repo).
+
+**Verify** (read-only; run it any time):
+
+```powershell
+Test-LocalCoderProject
+```
+
+It reports config, that state and worktrees are outside the repo, origin, base
+branch, that the credential resolves (never printing it), Aider, context files,
+GitHub labels, the model's readiness with its guarantee, and the footprint
+against the baseline. Exit 0 means no failures.
+
+**Update**: edit `project.psd1`, or re-run `Register-LocalCoderProject` with
+just the settings to change (`-SetupCommand ...`, `-Model ...`). The baseline is
+kept unless you pass `-ResetBaseline`.
+
+**Remove**:
+
+```powershell
+Unregister-LocalCoderProject -Project X:\dev\app
+```
+
+It deletes the tool-side state only, after comparing the repo against the
+baseline, and says whether the repo is untouched. It refuses while task
+worktrees exist (they hold unmerged work); `-Force` removes the state anyway and
+leaves them. GitHub labels stay, since the issue history uses them.
+
+`Get-LocalCoderProject` lists registered projects.
+
+## Daily use
+
+```powershell
+New-LocalCoderTask -Title 'Add subtract()' -Body 'Add subtract(a, b) to calc.py with a test.' -Files src/calc.py, tests/test_calc.py
+Test-LocalCoderModel                 # read-only readiness check
+Invoke-LocalCoderTask                # run the oldest queued task (or -Issue 12)
+Watch-LocalCoderQueue                # supervisor: run tasks as they arrive
+Merge-LocalCoderTask -Issue 12       # the merge gate, after you review the PR
+```
+
+| Command | What it does | Exit codes |
+|---|---|---|
+| `New-LocalCoderTask` | Files an issue labelled `agent:queued`. `-Files` become a `Files:` line passed to Aider as `--file`. | 0, 1 |
+| `Test-LocalCoderModel` | Provider's read-only readiness check, with the guarantee it can give. Never sends an inference request. | 0 ready, 3 not |
+| `Invoke-LocalCoderTask` | Model check first; then claim, worktree at `<repo>.worktrees\task-<n>`, setup on a fresh worktree, Aider with a hard timeout, judge by commits, protected paths, tests, push, PR, `agent:review`. A failure after the claim moves the issue to `agent:blocked` with a comment naming the gate. | 0 review/empty, 1 blocked, 3 model not ready |
+| `Watch-LocalCoderQueue` | Polls; while the model is down it claims nothing, prints the reason once, and prints once when it is back. `-MaxPolls`, `-MaxTasks`, `-PollSeconds`. | 0 |
+| `Merge-LocalCoderTask` | Conflict markers, rebase in progress, dirty worktree, fetch, rebase **in the worktree**, protected paths, tests on the rebased result, `push --force-with-lease`, PR by head branch, squash merge, cleanup. `-NoMerge` stops after the push. | 0, 1, 2 rebase conflict, 4 markers |
+
+Exit codes land in `$LASTEXITCODE`; the commands never call `exit`, so they
+cannot close your shell. `-PassThru` returns a result object.
+
+One GPU means one worker: `Invoke-LocalCoderTask` and `Watch-LocalCoderQueue`
+hold an exclusive lock (`<home>\worker.lock`) and a second one refuses. The OS
+releases it if the process dies.
+
+Supervisors are meant to run in your own terminal, where they survive any
+editor or assistant session closing.
+
+## Configuration
+
+`project.psd1` is a PowerShell data file (comments allowed, never executed).
+Registration writes every key with its default; the ones you will touch:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `BaseBranch` | origin's HEAD, else `main` | Branch tasks start from and merge into |
+| `BranchPrefix` | `localcoder/task-` | Task branches are `<prefix><issue>` |
+| `SetupCommand`, `SetupTimeoutSeconds` | `''`, 900 | Runs only on a freshly created worktree |
+| `TestCommand`, `TestTimeoutSeconds` | required, 1800 | Run by the worker and again by the merge gate |
+| `WorkerTimeoutSeconds` | 1800 | Hard timeout around Aider; the process tree is killed |
+| `PollSeconds` | 30 | Supervisor poll interval |
+| `ProtectedPaths` | `.gitignore`, `.gitattributes` | A diff touching any of these rejects the task |
+| `ContextFiles` | `conventions.md` | Read-only context; relative to the state dir, or absolute |
+| `WorktreeRoot` | `<repo>.worktrees` | Must be outside the repo |
+| `Labels` | `agent:queued/claimed/review/blocked` | State labels |
+| `Provider` | LM Studio | See below |
+| `Aider` | `Exe`, `EditFormat`, `MapTokens`, `ExtraArgs` | Driver options |
+
+Setup and test commands are PowerShell command lines, run as a child of the
+PowerShell you are using, in the worktree, with the same git safety settings as
+every other git call. Use `npm.cmd`, not `npm`. The exit status is the last
+command's.
+
+**Protected path patterns** are repo-relative and case-insensitive: `*` and `?`
+within a segment, `**` across segments, `dir/` for everything under a
+directory. As in `.gitignore`, a pattern with no slash except a trailing one
+matches at any depth (`.gitignore` also protects nested ones; `docs/` protects
+every `docs` directory); a slash elsewhere anchors it at the repo root
+(`src/db/`).
+
+## Providers and credentials
+
+The model and its connection are configuration. Switching from LM Studio to
+another runtime or a remote endpoint means editing the `Provider` block:
+
+```powershell
+Provider = @{
+    Kind            = 'lmstudio'                    # or 'openai-compatible'
+    BaseUrl         = 'http://localhost:1234/v1'    # the OpenAI-compatible base
+    Model           = 'qwen/qwen3-coder-30b'
+    ContextWindow   = 65536                         # what Aider is told it may send
+    MaxOutputTokens = 8192
+    Credential      = @{ Source = 'none' }
+}
+```
+
+| Kind | Readiness check | Guarantee |
+|---|---|---|
+| `lmstudio` | `GET <host>/api/v1/models` (fallback `/api/v0/models`) | **resident**: load state and loaded context come from the server, so "not loaded" declines the work and a smaller loaded context is refused with both numbers |
+| `openai-compatible` | `GET <BaseUrl>/models` | **listed**: reachable and the model is listed; load state and context are unknown, and the check says so every time |
+
+No check ever sends a completion. See [PROVIDERS.md](PROVIDERS.md) for what
+each guarantee does and does not cover, and how to add a provider.
+
+**Credentials are never stored** in this repo or a project. The config says
+where the key is; the module reads it at run time and hands it only to the
+Aider child process's environment, never to your session:
+
+| `Credential` | Where the key comes from |
+|---|---|
+| `@{ Source = 'none' }` | No key (a local server). A placeholder is sent. |
+| `@{ Source = 'env'; Name = 'OPENROUTER_API_KEY' }` | An environment variable you set yourself, e.g. in your profile or user environment |
+| `@{ Source = 'wincred'; Target = 'localcoder/openrouter' }` | A Windows Credential Manager *generic* credential; the password field is the key |
+
+To store a key in Credential Manager: Control Panel > Credential Manager >
+Windows Credentials > Add a generic credential (internet or network address =
+the `Target`), or `cmdkey /generic:localcoder/openrouter /user:api /pass` (it
+prompts for the password). Register with `-CredentialEnv NAME` or
+`-CredentialTarget TARGET`.
+
+Loading a config refuses any value that looks like a key (`sk-...`, `ghp_...`,
+JWTs, private keys, ...) or a key-named setting holding a string.
+
+## Footprint: what touches the repo, and what does not
+
+| Thing | Where it lives |
+|---|---|
+| Config, conventions, baseline, logs | Tool-side state dir |
+| Aider config, model settings, model metadata | Tool-side, passed with `--config`, `--model-settings-file`, `--model-metadata-file` |
+| Aider `.env`, `.aiderignore` | Empty tool-side files passed with `--env-file`, `--aiderignore`, so the repo's are never read |
+| Aider chat/input/LLM history | Tool-side `logs\`, via `--chat-history-file`, `--input-history-file`, `--llm-history-file` |
+| `.gitignore` | Never edited: `--no-gitignore` (verified: Aider's defaults add `.aider*` to it) |
+| Worktrees | `<repo>.worktrees\`, a sibling of the repo |
+| Aider's repo-map cache `.aider.tags.cache.v<N>` | Written into the **worktree**; Aider has no option to move it. The merge gate's dirty check disregards it by name. It is never in the main checkout and disappears with the worktree. |
+| Branches, commits, PRs | `localcoder/task-*` branches - the point of the tool |
+
+Two limits worth knowing:
+
+- Aider also *merges* any `.aider.model.settings.yml` or
+  `.aider.model.metadata.json` it finds in the git root, the working directory
+  or your home directory. LocalCoder writes none of them; if a project or your
+  home already has them, Aider will merge them with the tool-side files.
+- A task worktree is registered in the repo's `.git\worktrees`, which is how git
+  worktrees work. It goes away when the merge gate removes the worktree.
+
+## Tests and acceptance
+
+```powershell
+pwsh -NoProfile -File X:\dev\LocalCoder\tests\Run-Tests.ps1
+pwsh -NoProfile -File X:\dev\LocalCoder\acceptance\Run-Acceptance.ps1 -Recreate -RealLmStudio
+```
+
+The unit tests (Pester 3.4, which ships with Windows) cover the pure logic -
+protected-path matching, conflict-marker detection, context-window
+comparison, config validation, project identification, provider selection -
+plus the merge gate's ordering against throwaway repos.
+
+The acceptance harness builds a throwaway repo at `X:\dev\localcoder-scratch`
+and runs the acceptance table offline, with real Aider against a fake inference
+server (`acceptance\fake_server.py`) and a GitHub CLI stub (`acceptance\gh_stub.py`).
+`-RealLmStudio` adds read-only checks against LM Studio on `localhost:1234`. It
+needs Python 3 for the fakes (standard library only).

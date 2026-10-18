@@ -72,7 +72,7 @@ InModuleScope LocalCoder {
             (@(Test-LocalCoderConfig -Config $c) -join ';') | Should Match 'environment variable name'
         }
         It 'refuses a config that holds a key-looking value' {
-            $c = New-ValidConfig; $c.Provider.BaseUrl = 'http://x/v1'; $c.Note = 'sk-abcdefghijklmnopqrstuvwxyz'
+            $c = New-ValidConfig; $c.Provider.BaseUrl = 'http://x/v1'; $c.Note = 'sk-' + ('a' * 26)   # built at run time: no key-shaped literal in the tree
             (@(Test-LocalCoderConfig -Config $c) -join ';') | Should Match 'looks like a stored credential'
         }
         It 'refuses a config with an ApiKey field set' {
