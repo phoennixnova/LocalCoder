@@ -46,7 +46,7 @@ function Get-LocalCoderProvider {
 }
 
 $script:GuaranteeText = @{
-    resident = 'RESIDENT: the server reported, read-only, that the model is loaded and with what context.'
+    resident = 'RESIDENT: load state and loaded context are read from the server itself, read-only; the no-load rule and the context check are both enforced.'
     listed   = 'LISTED ONLY: the endpoint answered and lists the model. Whether it is loaded, and with what context, is unknown; the first request may trigger a load, and context overflow cannot be ruled out.'
 }
 
@@ -106,5 +106,25 @@ function Get-LocalCoderReadiness {
     $prov = Get-LocalCoderProvider $pc['Kind']
     try { $key = Resolve-LocalCoderCredential $pc['Credential'] }
     catch { return New-LocalCoderReadiness -Ok $false -Guarantee $prov.Guarantee -Reason "$($_.Exception.Message)" }
-    & $prov.Test $pc $key
+    try { $r = & $prov.Test $pc $key }
+    catch { return New-LocalCoderReadiness -Ok $false -Guarantee $prov.Guarantee -Reason "Readiness check for '$($pc['Kind'])' failed: $($_.Exception.Message)" }
+    if ($null -eq $r) { return New-LocalCoderReadiness -Ok $false -Guarantee $prov.Guarantee -Reason "Readiness check for '$($pc['Kind'])' returned nothing." }
+    $r
+}
+
+function Format-LocalCoderReadiness {
+    # Human-readable lines for a readiness result. The guarantee line is always
+    # present: a weaker check must say it is weaker.
+    param([Parameter(Mandatory)]$Readiness, [string]$Model = '')
+    $lines = @()
+    if ($Readiness.Ok) { $lines += "READY: $Model" } else { $lines += "NOT READY: $($Readiness.Reason)" }
+    $lines += "Guarantee: $($Readiness.GuaranteeText)"
+    if ($Readiness.Route) { $lines += "Checked:   $($Readiness.Route) (read-only; no inference request sent)" }
+    switch ($Readiness.ContextCheck) {
+        'ok'          { $lines += "Context:   loaded $($Readiness.LoadedContext) >= declared $($Readiness.Declared)" }
+        'too-small'   { $lines += "Context:   loaded $($Readiness.LoadedContext) < declared $($Readiness.Declared)" }
+        'unavailable' { if ($Readiness.Ok -or $Readiness.Guarantee -eq 'listed') { $lines += "Context:   check UNAVAILABLE for this provider (declared $($Readiness.Declared)); not passed, not refused" } }
+    }
+    if (@($Readiness.OtherModels).Count -gt 0) { $lines += "Also loaded (sharing VRAM): $(@($Readiness.OtherModels) -join ', ')" }
+    $lines
 }
