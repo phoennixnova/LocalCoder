@@ -7,7 +7,10 @@ Implements only the subcommands LocalCoder uses. Standard library only.
 """
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 
 
 def load(path):
@@ -68,6 +71,21 @@ def main(argv):
         st['prs'][str(n)] = {'number': n, 'url': url, 'head': opt(argv, '--head'), 'base': opt(argv, '--base'),
                              'title': opt(argv, '--title'), 'body': body_of(argv), 'state': 'OPEN'}
         out = url
+    elif cmd == ['pr', 'merge']:
+        # Squash-merges into the local bare origin named by $LOCALCODER_GH_ORIGIN,
+        # the way GitHub would, so the main checkout can fast-forward afterwards.
+        pr = st['prs'][argv[2]]
+        origin = os.environ['LOCALCODER_GH_ORIGIN']
+        tmp = tempfile.mkdtemp(prefix='ghstub-')
+        try:
+            git = ['git', '-c', 'gc.auto=0', '-c', 'user.name=gh-stub', '-c', 'user.email=gh-stub@example.invalid']
+            subprocess.run(git + ['clone', '-q', '-b', pr['base'], origin, tmp], check=True, stdin=subprocess.DEVNULL)
+            subprocess.run(git + ['-C', tmp, 'merge', '-q', '--squash', 'origin/' + pr['head']], check=True, stdin=subprocess.DEVNULL)
+            subprocess.run(git + ['-C', tmp, 'commit', '-q', '-m', f"{pr['title']} (#{pr['number']})"], check=True, stdin=subprocess.DEVNULL)
+            subprocess.run(git + ['-C', tmp, 'push', '-q', 'origin', pr['base']], check=True, stdin=subprocess.DEVNULL)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        pr['state'] = 'MERGED'
     elif cmd == ['label', 'create']:
         if argv[2] not in st['labels']:
             st['labels'].append(argv[2])

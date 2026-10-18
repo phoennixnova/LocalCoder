@@ -41,6 +41,10 @@ InModuleScope LocalCoder {
         Invoke-Git $repo init -q -b main | Out-Null
         Invoke-Git $repo -c user.email=t@t -c user.name=t commit -q --allow-empty -m init | Out-Null
 
+        It 'gives git a closed stdin (a stdin reader gets EOF instead of hanging)' {
+            # e69de29 is the blob hash of empty input.
+            "$(Invoke-Git $repo hash-object --stdin)".Trim() | Should Be 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+        }
         It 'treats a branch that does not exist as absent, not present' {
             Test-LocalCoderGitBranch -Repo $repo -Branch 'localcoder/task-999' | Should Be $false
         }

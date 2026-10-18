@@ -20,7 +20,7 @@ function Invoke-Gh {
     $ErrorActionPreference = 'Continue'
     $env:GH_PROMPT_DISABLED = '1'
     try {
-        $raw = & $exe @rest 2>&1
+        $raw = @() | & $exe @rest 2>&1   # closed stdin: nothing can wait on it
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevEap

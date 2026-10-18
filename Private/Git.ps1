@@ -47,7 +47,10 @@ function Invoke-Git {
     $env:GIT_TERMINAL_PROMPT = '0'
     $ErrorActionPreference = 'Continue'   # stderr must not become a terminating error (5.1)
     try {
-        $raw = & git @full 2>&1
+        # Empty pipeline input = git gets a closed stdin. Without it, a git
+        # subprocess that reads stdin (seen: `git notes copy --for-rewrite`
+        # spawned by `git rebase`) inherits ours and hangs forever.
+        $raw = @() | & git @full 2>&1
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevEap
