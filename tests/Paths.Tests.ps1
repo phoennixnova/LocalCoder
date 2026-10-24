@@ -30,7 +30,7 @@ InModuleScope LocalCoder {
                 
                 # Test that Get-LocalCoderHome returns a path ending in 'projects'
                 $homePath = Get-LocalCoderHome
-                $homePath | Should EndWith 'projects'
+                $homePath | Should BeLike '*projects'
             }
             finally {
                 # Restore the original value
