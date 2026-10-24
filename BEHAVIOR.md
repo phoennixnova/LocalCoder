@@ -159,6 +159,12 @@ Aider exits 0 on a no-op. Judge by git: `rev-list --count
 origin/<base>..HEAD`. Zero commits is a failure regardless of what the process
 reported.
 
+The common no-op: a task that creates a file under the `diff` edit format.
+Aider creates the file empty, the local model answers with a bare code block
+instead of a SEARCH/REPLACE edit, and Aider drops it and exits 0. So a task
+whose Files include one not in HEAD runs with `--edit-format whole`, and a
+zero-commit run whose model did reply says the reply missed the edit format.
+
 ### 7. A hard timeout wraps the worker
 
 Guards the tool-call hang class. A stuck worker is killed and the issue moves to

@@ -153,6 +153,7 @@ function Get-LocalCoderAiderArgs {
         [Parameter(Mandatory)][string]$HistoryPrefix,
         [string[]]$ContextFiles = @(),
         [string[]]$TaskFiles = @(),
+        [string]$EditFormat,
         [string[]]$ExtraArgs = @()
     )
     $a = @(
@@ -173,8 +174,33 @@ function Get-LocalCoderAiderArgs {
     )
     foreach ($c in @($ContextFiles)) { if ($c) { $a += @('--read', $c) } }
     foreach ($f in @($TaskFiles)) { if ($f) { $a += @('--file', $f) } }
+    if ($EditFormat) { $a += @('--edit-format', $EditFormat) }
     $a += @($ExtraArgs | Where-Object { $_ })
     $a
+}
+
+function Select-LocalCoderEditFormat {
+    # The edit format for one run. A task that creates a file runs 'whole':
+    # under 'diff', Aider creates the file empty and a local model answers
+    # with a bare code block instead of a SEARCH/REPLACE edit, which Aider
+    # silently drops - exit 0, empty file, no commit. Pure.
+    param([AllowEmptyString()][string]$Configured, [string[]]$NewFiles = @())
+    if (@($NewFiles | Where-Object { $_ }).Count -and $Configured -ne 'whole') { return 'whole' }
+    $Configured
+}
+
+function Get-LocalCoderNoCommitReason {
+    # Why a worker run that ended with zero commits failed, from Aider's
+    # output. Pure.
+    param([AllowEmptyString()][string]$Output, [AllowEmptyString()][string]$EditFormat, $ExitCode)
+    $base = "The worker produced no commits (aider exited $ExitCode). Zero commits is a failure whatever the driver reported."
+    if ($Output -match 'Applied edit to') {
+        return "$base Aider applied edits but committed none."
+    }
+    if ($Output -match '(?m)^Tokens: .* received') {
+        return "$base The model replied, but Aider applied no edit: the reply did not follow the '$EditFormat' edit format (usually a bare code block with no file name or SEARCH/REPLACE markers). Files Aider created for the task are left empty in the worktree. Re-run the task, or set Aider.EditFormat to 'whole' for this project."
+    }
+    $base
 }
 
 function New-LocalCoderWorkerPrompt {

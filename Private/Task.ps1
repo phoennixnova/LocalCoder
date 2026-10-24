@@ -99,6 +99,17 @@ function New-LocalCoderTaskWorktree {
     [pscustomobject]@{ Branch = $branch; Path = $path; Fresh = $true }
 }
 
+function Get-LocalCoderNewTaskFiles {
+    # Task files not in the worktree's HEAD: files the task creates. An empty
+    # untracked file left by an earlier blocked run still counts as new.
+    param([Parameter(Mandatory)][string]$Path, [string[]]$Files = @())
+    foreach ($f in @($Files)) {
+        if (-not $f) { continue }
+        Invoke-Git $Path cat-file -e "HEAD:$f" | Out-Null
+        if ($script:LastGit.ExitCode -ne 0) { $f }
+    }
+}
+
 function Get-LocalCoderOutputTail {
     # Last $Lines lines of a process's output, for comments and PR bodies. Pure.
     param([AllowEmptyString()][string]$Text, [int]$Lines = 40)
@@ -150,8 +161,13 @@ function Invoke-LocalCoderTaskCore {
         foreach ($m in $ctx.Missing) { Write-Host "  warning: context file not found, skipped: $m" -ForegroundColor Yellow }
         $promptPath = "$prefix.prompt.md"
         [IO.File]::WriteAllText($promptPath, (New-LocalCoderWorkerPrompt -Issue $Issue -ProtectedPaths @($cfg.ProtectedPaths)), (New-Object System.Text.UTF8Encoding($false)))
+        $newFiles = @(Get-LocalCoderNewTaskFiles -Path $task.Path -Files $tf.Files)
+        $editFormat = Select-LocalCoderEditFormat -Configured $cfg.Aider.EditFormat -NewFiles $newFiles
+        if ($editFormat -ne $cfg.Aider.EditFormat) {
+            Write-Host "  edit format: $editFormat (task creates $($newFiles -join ', '))" -ForegroundColor DarkGray
+        }
         $aiderArgs = Get-LocalCoderAiderArgs -Paths $paths -MessageFile $promptPath -HistoryPrefix $prefix `
-            -ContextFiles $ctx.Files -TaskFiles $tf.Files -ExtraArgs @($cfg.Aider.ExtraArgs)
+            -ContextFiles $ctx.Files -TaskFiles $tf.Files -EditFormat $editFormat -ExtraArgs @($cfg.Aider.ExtraArgs)
 
         $pc = $cfg.Provider
         $prov = Get-LocalCoderProvider $pc.Kind
@@ -171,7 +187,7 @@ function Invoke-LocalCoderTaskCore {
         # 6. Judge by git, not by the driver's exit code.
         $count = Invoke-GitChecked $task.Path rev-list --count "origin/$($cfg.BaseBranch)..HEAD"
         $result.Commits = [int]("$count".Trim())
-        if ($result.Commits -eq 0) { return & $block 'no commits' "The worker produced no commits (aider exited $($w.ExitCode)). Zero commits is a failure whatever the driver reported." }
+        if ($result.Commits -eq 0) { return & $block 'no commits' (Get-LocalCoderNoCommitReason -Output "$($w.Output)" -EditFormat $editFormat -ExitCode $w.ExitCode) }
 
         # 8. Protected paths, three-dot, before tests.
         $changed = @(Invoke-GitChecked $task.Path diff --name-only "origin/$($cfg.BaseBranch)...HEAD")
