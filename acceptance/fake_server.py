@@ -13,6 +13,8 @@ routes were (and were not) hit. Standard library only.
   --state: unloaded | loaded:<context> | none   (none = no /api routes: a
            provider without a read-only status route)
   --edit:  normal | protected   (protected also edits .gitignore)
+  --api-key KEY: every route answers 401 unless sent 'Authorization: Bearer KEY'
+                 (a local server with authentication turned on)
 """
 import argparse
 import json
@@ -68,6 +70,7 @@ def main():
     ap.add_argument('--state', default='unloaded')
     ap.add_argument('--log', required=True)
     ap.add_argument('--edit', default='normal', choices=['normal', 'protected'])
+    ap.add_argument('--api-key', default='')
     args = ap.parse_args()
 
     def log(entry):
@@ -86,8 +89,20 @@ def main():
         def log_message(self, *a):
             pass
 
+        def _auth(self):
+            # 'none' (no key required), 'ok', 'missing' or 'wrong'. The key itself is never logged.
+            if not args.api_key:
+                return 'none'
+            h = self.headers.get('Authorization') or ''
+            if not h:
+                return 'missing'
+            return 'ok' if h == 'Bearer ' + args.api_key else 'wrong'
+
         def do_GET(self):
-            log({'method': 'GET', 'path': self.path, 't': time.time()})
+            auth = self._auth()
+            log({'method': 'GET', 'path': self.path, 'auth': auth, 't': time.time()})
+            if auth in ('missing', 'wrong'):
+                return self._send(401, {'error': 'unauthorized'})
             loaded = args.state.startswith('loaded')
             ctx = int(args.state.split(':')[1]) if loaded else None
             if self.path == '/api/v1/models' and args.state != 'none':
@@ -105,7 +120,10 @@ def main():
         def do_POST(self):
             n = int(self.headers.get('Content-Length') or 0)
             raw = self.rfile.read(n).decode('utf-8', 'replace') if n else ''
-            log({'method': 'POST', 'path': self.path, 't': time.time()})
+            auth = self._auth()
+            log({'method': 'POST', 'path': self.path, 'auth': auth, 't': time.time()})
+            if auth in ('missing', 'wrong'):
+                return self._send(401, {'error': 'unauthorized'})
             if not self.path.endswith('/chat/completions'):
                 return self._send(404, {'error': 'not found'})
             text = PROTECTED_EDIT if args.edit == 'protected' else EDIT

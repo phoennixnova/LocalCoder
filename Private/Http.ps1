@@ -32,3 +32,13 @@ function Get-LocalCoderAuthHeader {
     if (-not $ApiKey -or $ApiKey -eq $script:NoKeyPlaceholder) { return @{} }
     @{ Authorization = "Bearer $ApiKey" }
 }
+
+function Get-LocalCoderAuthRefusal {
+    # Reason text for a 401/403, or '' for any other status. Never includes the key.
+    param($Status, [string]$ApiKey)
+    if ($Status -notin 401, 403) { return '' }
+    if (-not $ApiKey -or $ApiKey -eq $script:NoKeyPlaceholder) {
+        return "HTTP ${Status}: the server requires an API key, but Provider.Credential is Source 'none'. Re-register with -CredentialEnv NAME or -CredentialTarget TARGET"
+    }
+    "HTTP ${Status}: the credential was refused (check the key matches the one the server expects)"
+}

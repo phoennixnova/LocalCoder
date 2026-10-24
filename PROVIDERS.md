@@ -58,8 +58,13 @@ the supervisor will see it as down and wait.
 **`openai-compatible` - listed.** For a remote API or any runtime that speaks
 the OpenAI API (vLLM, llama.cpp's server, Ollama's `/v1`, OpenRouter, ...).
 `GET <BaseUrl>/models` with the credential as a bearer token; ready if the
-model's id is listed. A 401/403 is reported as the credential being refused,
-without echoing it.
+model's id is listed.
+
+Both kinds send the key as `Authorization: Bearer <key>` on the readiness check
+and hand it to Aider as `OPENAI_API_KEY`, so a local server with authentication
+turned on works the same as a hosted API. A 401/403 is never reported as "server
+down": with `Source = 'none'` it says the server requires a key; with a key it
+says the credential was refused. The key is never echoed.
 
 Cannot guarantee: load state or context, as above. A hosted API that is
 always-on makes `listed` a reasonable guarantee in practice; a local runtime

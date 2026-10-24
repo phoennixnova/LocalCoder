@@ -34,7 +34,8 @@ $openAICompatibleTest = {
     $uri = "$base/models"
     $r = Invoke-LocalCoderHttpGet -Uri $uri -Headers (Get-LocalCoderAuthHeader $ApiKey)
     if (-not $r.Ok) {
-        $why = if ($r.Status -in 401, 403) { "HTTP $($r.Status): the credential was refused" } else { $r.Error }
+        $why = Get-LocalCoderAuthRefusal -Status $r.Status -ApiKey $ApiKey
+        if (-not $why) { $why = $r.Error }
         return New-LocalCoderReadiness -Ok $false -Guarantee listed -Declared $ProviderConfig['ContextWindow'] `
             -Reason "The endpoint did not answer GET $uri ($why)."
     }

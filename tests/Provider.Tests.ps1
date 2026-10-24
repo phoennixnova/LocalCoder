@@ -177,6 +177,27 @@ InModuleScope LocalCoder {
                 Assert-MockCalled Invoke-LocalCoderHttpGet -Times 1 -ParameterFilter { $Headers['Authorization'] -eq 'Bearer abc' }
             }
         }
+        Context 'server requires a key and none is configured: says so, stops at the first 401' {
+            It 'server requires a key and none is configured: says so, stops at the first 401' {
+                Mock Invoke-LocalCoderHttpGet { [pscustomobject]@{ Ok = $false; Status = 401; Error = 'Unauthorized'; Body = $null } }
+                $r = & $prov.Test (New-ProviderConfig) 'no-key-required'
+                $r.Ok | Should Be $false
+                $r.NotLoaded | Should Be $false
+                $r.Reason | Should Match 'requires an API key'
+                $r.Reason | Should Match '-CredentialEnv'
+                $r.Reason | Should Not Match 'Start LM Studio'
+                Assert-MockCalled Invoke-LocalCoderHttpGet -Times 1 -Exactly
+            }
+        }
+        Context 'server refuses the configured key: says so without echoing it' {
+            It 'server refuses the configured key: says so without echoing it' {
+                Mock Invoke-LocalCoderHttpGet { [pscustomobject]@{ Ok = $false; Status = 403; Error = 'Forbidden'; Body = $null } }
+                $r = & $prov.Test (New-ProviderConfig) 'secret-value-123'
+                $r.Ok | Should Be $false
+                $r.Reason | Should Match 'credential was refused'
+                $r.Reason | Should Not Match 'secret-value-123'
+            }
+        }
     }
 
     Describe 'OpenAI-compatible readiness check (HTTP mocked)' {
@@ -209,6 +230,14 @@ InModuleScope LocalCoder {
                 $r.Ok | Should Be $false
                 $r.Reason | Should Match 'credential was refused'
                 $r.Reason | Should Not Match 'secret-value-123'
+            }
+        }
+        Context 'server requires a key and none is configured: says so' {
+            It 'server requires a key and none is configured: says so' {
+                Mock Invoke-LocalCoderHttpGet { [pscustomobject]@{ Ok = $false; Status = 401; Error = 'Unauthorized'; Body = $null } }
+                $r = & $prov.Test $pc 'no-key-required'
+                $r.Ok | Should Be $false
+                $r.Reason | Should Match 'requires an API key'
             }
         }
         Context 'formats a guarantee line and an UNAVAILABLE context line' {

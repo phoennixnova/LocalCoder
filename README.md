@@ -209,7 +209,7 @@ Aider child process's environment, never to your session:
 
 | `Credential` | Where the key comes from |
 |---|---|
-| `@{ Source = 'none' }` | No key (a local server). A placeholder is sent. |
+| `@{ Source = 'none' }` | No key (a local server with authentication off). A placeholder is sent to Aider; no `Authorization` header on checks. |
 | `@{ Source = 'env'; Name = 'OPENROUTER_API_KEY' }` | An environment variable you set yourself, e.g. in your profile or user environment |
 | `@{ Source = 'wincred'; Target = 'localcoder/openrouter' }` | A Windows Credential Manager *generic* credential; the password field is the key |
 
@@ -218,6 +218,31 @@ Windows Credentials > Add a generic credential (internet or network address =
 the `Target`), or `cmdkey /generic:localcoder/openrouter /user:api /pass` (it
 prompts for the password). Register with `-CredentialEnv NAME` or
 `-CredentialTarget TARGET`.
+
+**A local server that requires an API key** (LM Studio with authentication
+on, llama.cpp `--api-key`, vLLM `--api-key`, ...) uses the same two sources.
+The key goes as `Authorization: Bearer <key>` on every readiness check and as
+`OPENAI_API_KEY` to Aider:
+
+The recommended setup, and the one to share with others, is an environment
+variable with the conventional name `LOCALCODER_API_KEY`. Each person sets the
+variable once on their own machine; the project config only names it:
+
+```powershell
+[Environment]::SetEnvironmentVariable('LOCALCODER_API_KEY', 'paste-the-server-key-here', 'User')
+$env:LOCALCODER_API_KEY = [Environment]::GetEnvironmentVariable('LOCALCODER_API_KEY', 'User')
+Register-LocalCoderProject -CredentialEnv LOCALCODER_API_KEY
+Test-LocalCoderModel
+```
+
+The first line persists it for future sessions; the second loads it into the
+current one. To keep the key out of the environment instead, use Credential
+Manager: `cmdkey /generic:localcoder/local /user:api /pass` then
+`Register-LocalCoderProject -CredentialTarget 'localcoder/local'`.
+
+If the server answers 401/403, `Test-LocalCoderModel` says so instead of
+reporting the server as down: "requires an API key" when the credential is
+`none`, "credential was refused" when the key is wrong.
 
 Loading a config refuses any value that looks like a key (`sk-...`, `ghp_...`,
 JWTs, private keys, ...) or a key-named setting holding a string.

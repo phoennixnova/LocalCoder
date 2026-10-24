@@ -62,12 +62,15 @@ function Get-Snapshot {
     }
 }
 $script:fake = $null
-function Start-Fake([string]$State, [string]$Edit = 'normal') {
+function Start-Fake([string]$State, [string]$Edit = 'normal', [string]$ApiKey = '') {
     Stop-Fake
     if (Test-Path $reqLog) { Remove-Item $reqLog }
-    $script:fake = Start-Process python -ArgumentList @('-I', "`"$here\fake_server.py`"", '--port', $Port, '--model', 'qwen/test', '--state', $State, '--edit', $Edit, '--log', "`"$reqLog`"") -PassThru -WindowStyle Hidden
+    $fakeArgs = @('-I', "`"$here\fake_server.py`"", '--port', $Port, '--model', 'qwen/test', '--state', $State, '--edit', $Edit, '--log', "`"$reqLog`"")
+    if ($ApiKey) { $fakeArgs += @('--api-key', $ApiKey) }
+    $script:fake = Start-Process python -ArgumentList $fakeArgs -PassThru -WindowStyle Hidden
+    $probeHeaders = if ($ApiKey) { @{ Authorization = "Bearer $ApiKey" } } else { @{} }
     for ($i = 0; $i -lt 50; $i++) {
-        try { Invoke-WebRequest "http://127.0.0.1:$Port/v1/models" -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep -Milliseconds 200 }
+        try { Invoke-WebRequest "http://127.0.0.1:$Port/v1/models" -Headers $probeHeaders -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep -Milliseconds 200 }
     }
     Remove-Item $reqLog -ErrorAction SilentlyContinue   # drop the readiness probe above
 }
@@ -159,11 +162,31 @@ try {
         ($down -eq 1 -and $reason -eq 1 -and $ghNew.Count -eq 0 -and $polls -eq 4 -and -not [bool](G -C $Scratch branch --list 'localcoder/task-1')) `
         "down-lines $down; reason-lines $reason; gh calls $($ghNew.Count); model polls $polls"
 
-    # ---------------------------------------------------------------- full run
-    Start-Fake 'loaded:65536'
+    # ---------------------------------------------------------------- API key required, none configured
+    $acceptKey = 'local-accept-' + [guid]::NewGuid().ToString('n').Substring(0, 12)
+    Start-Fake 'loaded:65536' -ApiKey $acceptKey
+    $r = Capture { Test-LocalCoderModel }
+    $reqs = @(Get-Requests)
+    Check 'local server requires an API key, credential is none' 'not ready, says a key is required; no completion' `
+        ($r.Code -eq 3 -and $r.Out -match 'requires an API key' -and @($reqs | Where-Object method -eq 'POST').Count -eq 0) `
+        "exit $($r.Code); requests: $(($reqs | ForEach-Object { "$($_.method) $($_.path) $($_.auth)" }) -join ', ')"
+
+    # ---------------------------------------------------------------- full run (keyed local server)
+    $env:LOCALCODER_ACCEPT_KEY = $acceptKey
+    Register-LocalCoderProject -RepoRoot $Scratch -CredentialEnv 'LOCALCODER_ACCEPT_KEY' -SkipLabels 6>&1 | Out-Null
+    $cfgText = Get-Content -Raw (Join-Path (& $mod { param($r) Resolve-LocalCoderProject -Project $r } $Scratch).StateDir 'project.psd1')
+    Check 'register with -CredentialEnv' 'config names the variable, never holds the key' `
+        ($cfgText -match 'LOCALCODER_ACCEPT_KEY' -and $cfgText -notmatch [regex]::Escape($acceptKey))
+    Start-Fake 'loaded:65536' -ApiKey $acceptKey
     $before = Get-Snapshot
     $r = Capture { Invoke-LocalCoderTask }
     $after = Get-Snapshot
+    $reqs = @(Get-Requests)
+    $unauth = @($reqs | Where-Object auth -ne 'ok')
+    $keyPosts = @($reqs | Where-Object { $_.method -eq 'POST' -and $_.auth -eq 'ok' }).Count
+    Check 'keyed local server: every request carries the key' 'checks and Aider completions all authenticated, key never printed' `
+        ($reqs.Count -gt 0 -and $unauth.Count -eq 0 -and $keyPosts -gt 0 -and $r.Out -notmatch [regex]::Escape($acceptKey)) `
+        "requests $($reqs.Count); unauthenticated $($unauth.Count); authenticated POSTs $keyPosts"
     $wt = "$Scratch.worktrees\task-1"
     $wtDirt = @(& $mod { param($p) Get-LocalCoderWorktreeDirt -Path $p } $wt)
     $wtGi = (G -C $wt diff --name-only origin/main...HEAD) -notcontains '.gitignore'

@@ -105,6 +105,12 @@ $lmStudioTest = {
     foreach ($api in 'v1', 'v0') {
         $uri = "$root/api/$api/models"
         $r = Invoke-LocalCoderHttpGet -Uri $uri -Headers $headers
+        $refusal = Get-LocalCoderAuthRefusal -Status $r.Status -ApiKey $ApiKey
+        if ($refusal) {
+            # The server is up and guarding its API; the other route would say the same.
+            return New-LocalCoderReadiness -Ok $false -Guarantee resident -Route "GET $uri" -Declared $ProviderConfig['ContextWindow'] `
+                -Reason "LM Studio refused GET $uri ($refusal)."
+        }
         $field = if ($api -eq 'v1') { 'models' } else { 'data' }
         if ($r.Ok -and $r.Body -and ($r.Body.PSObject.Properties.Name -contains $field)) {
             $models = @(ConvertFrom-LocalCoderLmStudioModels -Body $r.Body -Api $api)
