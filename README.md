@@ -13,6 +13,39 @@ was.
 [BEHAVIOR.md](BEHAVIOR.md) is the binding specification. Every rule in it came
 from a real failure; read it before changing anything here.
 
+## Quick start: add it to Claude, turn it on for a project
+
+```powershell
+git clone https://github.com/phoennixnova/LocalCoder.git X:\dev\LocalCoder
+```
+```powershell
+X:\dev\LocalCoder\Install.ps1 -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -SetupCommand 'npm.cmd ci' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
+```
+
+That one command:
+
+1. checks `git`, `gh` (logged in) and `aider`;
+2. installs a **Claude Code skill** at `%USERPROFILE%\.claude\skills\localcoder\SKILL.md`
+   (or under `$env:CLAUDE_CONFIG_DIR`). It is user-level, outside every repo,
+   and it teaches Claude when to delegate to the local model, how to queue and
+   run tasks, how to review the PRs, and when to run the merge gate;
+3. **turns LocalCoder on for the project** by registering it. All of its state
+   is tool-side; nothing is written into the project or its git;
+4. runs `Test-LocalCoderProject` and shows what still needs attention.
+
+Add `-CredentialEnv LOCALCODER_API_KEY` if your local server requires an API key
+(see [Providers and credentials](#providers-and-credentials)).
+
+Run `Install.ps1` with no arguments to install only the skill. Then, in any
+project, ask Claude `/localcoder enable` and it registers the project for you.
+In a new Claude session, `/localcoder status | task ... | run | review <n> | merge <n>`
+drives the rest. Re-run `Install.ps1` after a `git pull` to refresh the skill.
+
+| To | Run |
+|---|---|
+| Turn it off for a project | `Unregister-LocalCoderProject -Project X:\dev\app` (or ask Claude `/localcoder disable`) |
+| Remove it from Claude | `X:\dev\LocalCoder\Install.ps1 -Uninstall` |
+
 - [Requirements](#requirements)
 - [Install and import](#install-and-import)
 - [Register, update, remove a project](#register-update-remove-a-project)
@@ -62,7 +95,8 @@ copied anywhere.
 Register-LocalCoderProject -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -SetupCommand 'npm.cmd ci' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
 ```
 
-`Install.ps1` does the same with the module imported for you:
+`Install.ps1` does the same with the module imported for you, and also
+installs or refreshes the Claude skill (`-NoClaude` to skip that):
 
 ```powershell
 X:\dev\LocalCoder\Install.ps1 -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
@@ -252,6 +286,7 @@ JWTs, private keys, ...) or a key-named setting holding a string.
 | Thing | Where it lives |
 |---|---|
 | Config, conventions, baseline, logs | Tool-side state dir |
+| Claude Code skill | `%USERPROFILE%\.claude\skills\localcoder\` (user-level; the installer refuses to write it inside a registered project) |
 | Aider config, model settings, model metadata | Tool-side, passed with `--config`, `--model-settings-file`, `--model-metadata-file` |
 | Aider `.env`, `.aiderignore` | Empty tool-side files passed with `--env-file`, `--aiderignore`, so the repo's are never read |
 | Aider chat/input/LLM history | Tool-side `logs\`, via `--chat-history-file`, `--input-history-file`, `--llm-history-file` |
