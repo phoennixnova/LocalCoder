@@ -12,6 +12,7 @@ $script:ConfigDefaults = [ordered]@{
     TestTimeoutSeconds   = 1800
     WorkerTimeoutSeconds = 1800
     PollSeconds          = 30
+    AutoDelegate         = $false   # Claude may hand tasks to the local model unasked
     ProtectedPaths       = @('.gitignore', '.gitattributes')
     ContextFiles         = @('conventions.md')
     Labels               = [ordered]@{
@@ -112,6 +113,10 @@ function Test-LocalCoderConfig {
         if (-not $Config.Contains($k) -or ($null -eq $Config[$k]) -or ("$($Config[$k])" -eq '')) {
             $errs.Add("missing required setting '$k'")
         }
+    }
+
+    if ($Config.Contains('AutoDelegate') -and -not ($Config['AutoDelegate'] -is [bool])) {
+        $errs.Add("'AutoDelegate' must be `$true or `$false")
     }
 
     foreach ($k in 'SetupTimeoutSeconds', 'TestTimeoutSeconds', 'WorkerTimeoutSeconds', 'PollSeconds') {

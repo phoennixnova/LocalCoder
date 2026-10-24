@@ -13,38 +13,51 @@ was.
 [BEHAVIOR.md](BEHAVIOR.md) is the binding specification. Every rule in it came
 from a real failure; read it before changing anything here.
 
-## Quick start: add it to Claude, turn it on for a project
+## Quick start: a Claude plugin
+
+LocalCoder is a Claude Code plugin. You install it once per machine, and
+everything after that happens by asking Claude. You never import a module or
+run LocalCoder commands in a terminal.
 
 ```powershell
 git clone https://github.com/phoennixnova/LocalCoder.git X:\dev\LocalCoder
 ```
 ```powershell
-X:\dev\LocalCoder\Install.ps1 -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -SetupCommand 'npm.cmd ci' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
+X:\dev\LocalCoder\Install.ps1 -ApiKey
 ```
 
-That one command:
+`Install.ps1` checks `git`, `gh` (logged in) and `aider`. It then adds the clone
+as a Claude plugin marketplace and installs the `localcoder` plugin for your
+user. `-ApiKey` asks for your local server's key with the input hidden and saves
+it in the plugin's secure settings. Leave it off if the server needs no key.
+Restart Claude afterwards.
 
-1. checks `git`, `gh` (logged in) and `aider`;
-2. installs a **Claude Code skill** at `%USERPROFILE%\.claude\skills\localcoder\SKILL.md`
-   (or under `$env:CLAUDE_CONFIG_DIR`). It is user-level, outside every repo,
-   and it teaches Claude when to delegate to the local model, how to queue and
-   run tasks, how to review the PRs, and when to run the merge gate;
-3. **turns LocalCoder on for the project** by registering it. All of its state
-   is tool-side; nothing is written into the project or its git;
-4. runs `Test-LocalCoderProject` and shows what still needs attention.
+Then, in any project, ask Claude:
 
-Add `-CredentialEnv LOCALCODER_API_KEY` if your local server requires an API key
-(see [Providers and credentials](#providers-and-credentials)).
-
-Run `Install.ps1` with no arguments to install only the skill. Then, in any
-project, ask Claude `/localcoder enable` and it registers the project for you.
-In a new Claude session, `/localcoder status | task ... | run | review <n> | merge <n>`
-drives the rest. Re-run `Install.ps1` after a `git pull` to refresh the skill.
-
-| To | Run |
+| Ask Claude | What happens |
 |---|---|
-| Turn it off for a project | `Unregister-LocalCoderProject -Project X:\dev\app` (or ask Claude `/localcoder disable`) |
-| Remove it from Claude | `X:\dev\LocalCoder\Install.ps1 -Uninstall` |
+| "turn LocalCoder on for this project" | Claude reads the project for its test command, asks LM Studio which model is loaded, and registers the project. All state stays outside the repo. Claude also asks whether it may delegate on its own. |
+| "let Claude delegate to LocalCoder automatically" | Standing permission for this project. While the model is loaded, Claude hands mechanical sub-tasks to it like a sub-agent, without asking, and reviews each PR when it comes back. "stop delegating to LocalCoder" withdraws the permission. |
+| "hand this to the local model: ..." | Claude files a task issue with the exact behaviour and files |
+| "run the next LocalCoder task" | The local model works in the background. Its result comes back as a message, and Claude reviews the PR. |
+| "merge LocalCoder task 12" | The merge gate: rebase, tests again, squash merge |
+| "LocalCoder status" / `/localcoder` | Read-only check of the project, the key and the model |
+| "turn LocalCoder off for this project" | Removes the tool-side state and confirms the repo is untouched |
+
+The plugin gives Claude tools (`mcp__localcoder__*`) that run the module behind
+the scenes, plus a skill that tells it what to delegate and how to review. The
+plugin is read straight from the clone, so `git pull` there updates it. Restart
+Claude after pulling.
+
+**API key.** Use either the plugin setting (`Install.ps1 -ApiKey`, or
+`/plugin configure localcoder@localcoder`) or a `LOCALCODER_API_KEY` user
+environment variable. A newly set variable is picked up without a restart.
+Claude never sees the key.
+
+Remove it from Claude with `X:\dev\LocalCoder\Install.ps1 -Uninstall`.
+
+The PowerShell commands below still work on their own, for scripting or for
+running `Watch-LocalCoderQueue` in your own terminal.
 
 - [Requirements](#requirements)
 - [Install and import](#install-and-import)
@@ -95,12 +108,7 @@ copied anywhere.
 Register-LocalCoderProject -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -SetupCommand 'npm.cmd ci' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
 ```
 
-`Install.ps1` does the same with the module imported for you, and also
-installs or refreshes the Claude skill (`-NoClaude` to skip that):
-
-```powershell
-X:\dev\LocalCoder\Install.ps1 -RepoRoot X:\dev\app -TestCommand 'npm.cmd test' -Model 'qwen/qwen3-coder-30b' -ContextWindow 65536
-```
+With the plugin installed, asking Claude to turn LocalCoder on does this for you.
 
 Registering creates tool-side state in `<home>\<project-id>\`, where `<home>`
 is `$env:LOCALCODER_HOME` or, by default, `projects\` under this module (which
@@ -286,7 +294,7 @@ JWTs, private keys, ...) or a key-named setting holding a string.
 | Thing | Where it lives |
 |---|---|
 | Config, conventions, baseline, logs | Tool-side state dir |
-| Claude Code skill | `%USERPROFILE%\.claude\skills\localcoder\` (user-level; the installer refuses to write it inside a registered project) |
+| Claude plugin | Installed for your user from this clone; it keeps nothing in projects |
 | Aider config, model settings, model metadata | Tool-side, passed with `--config`, `--model-settings-file`, `--model-metadata-file` |
 | Aider `.env`, `.aiderignore` | Empty tool-side files passed with `--env-file`, `--aiderignore`, so the repo's are never read |
 | Aider chat/input/LLM history | Tool-side `logs\`, via `--chat-history-file`, `--input-history-file`, `--llm-history-file` |

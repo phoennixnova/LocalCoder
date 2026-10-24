@@ -79,6 +79,15 @@ InModuleScope LocalCoder {
             $c = New-ValidConfig; $c.Provider.Credential = @{ Source = 'none'; ApiKey = 'hunter2' }
             (@(Test-LocalCoderConfig -Config $c) -join ';') | Should Match 'Provider.Credential.ApiKey'
         }
+        It 'accepts AutoDelegate as a boolean and refuses anything else' {
+            $c = New-ValidConfig; $c['AutoDelegate'] = $true
+            @(Test-LocalCoderConfig -Config $c).Count | Should Be 0
+            $c['AutoDelegate'] = 'yes'
+            (@(Test-LocalCoderConfig -Config $c) -join ';') | Should Match 'AutoDelegate'
+        }
+        It 'defaults AutoDelegate to off' {
+            $script:ConfigDefaults['AutoDelegate'] | Should Be $false
+        }
     }
 
     Describe 'Read-LocalCoderConfig and ConvertTo-LocalCoderPsd1' {

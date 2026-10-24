@@ -1,0 +1,5 @@
+{
+  "name": "localcoder",
+  "owner": { "name": "phoennixnova" },
+  "plugins": [{ "name": "localcoder", "source": "./" }]
+}

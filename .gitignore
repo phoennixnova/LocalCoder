@@ -1,3 +1,6 @@
 # Tool-side per-project state (config, generated Aider files, logs).
 # It lives here by default but is never part of this repo's history.
 /projects/
+
+# Type declarations Claude Code writes beside a plugin it loads from disk.
+/.claude-plugin/types/

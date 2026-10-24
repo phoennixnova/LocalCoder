@@ -18,6 +18,9 @@ function Register-LocalCoderProject {
     Re-running on a registered repo updates only the settings you pass and keeps
     the baseline (pass -ResetBaseline to retake it).
 
+    -AutoDelegate $true is the project's standing permission for Claude to hand
+    tasks to the local model without asking each time; $false withdraws it.
+
     Credentials: pass where the key lives, never the key.
       -CredentialEnv MY_KEY          read $env:MY_KEY at run time
       -CredentialTarget 'name'       Windows Credential Manager generic credential
@@ -44,6 +47,7 @@ function Register-LocalCoderProject {
         [string]$CredentialEnv,
         [string]$CredentialTarget,
         [switch]$NoCredential,
+        [bool]$AutoDelegate,
         [switch]$SkipLabels,
         [switch]$ResetBaseline,
         [switch]$PassThru
@@ -74,7 +78,7 @@ function Register-LocalCoderProject {
         }
         if (-not $cfg['GitHubRepo']) { $gh = ConvertTo-LocalCoderGitHubRepo $facts.Origin; if ($gh) { $cfg['GitHubRepo'] = $gh } }
 
-        $map = @{ Name = 'Name'; TestCommand = 'TestCommand'; SetupCommand = 'SetupCommand'; BaseBranch = 'BaseBranch'
+        $map = @{ Name = 'Name'; TestCommand = 'TestCommand'; SetupCommand = 'SetupCommand'; BaseBranch = 'BaseBranch'; AutoDelegate = 'AutoDelegate'
                   GitHubRepo = 'GitHubRepo'; WorktreeRoot = 'WorktreeRoot'; ProtectedPaths = 'ProtectedPaths' }
         foreach ($k in $map.Keys) { if ($PSBoundParameters.ContainsKey($k)) { $cfg[$map[$k]] = $PSBoundParameters[$k] } }
         $pmap = @{ ProviderKind = 'Kind'; BaseUrl = 'BaseUrl'; Model = 'Model'; ContextWindow = 'ContextWindow'; MaxOutputTokens = 'MaxOutputTokens' }

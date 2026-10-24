@@ -1,0 +1,21 @@
+{
+  "name": "localcoder",
+  "version": "0.2.0",
+  "description": "Hand mechanical coding tasks to a local model (LM Studio / OpenAI-compatible) through LocalCoder: issue queue, isolated worktree, tests, PR. Nothing is written into your project.",
+  "author": { "name": "phoennixnova" },
+  "userConfig": {
+    "apiKey": {
+      "type": "string",
+      "title": "Local server API key",
+      "description": "Optional. The key your local model server requires. Kept in secure storage and handed only to LocalCoder's processes as LOCALCODER_API_KEY. Leave empty to use a LOCALCODER_API_KEY environment variable instead, or if the server needs no key.",
+      "sensitive": true,
+      "default": ""
+    },
+    "stateDir": {
+      "type": "string",
+      "title": "LocalCoder state folder",
+      "description": "Optional. Where per-project LocalCoder state lives (never inside a project). Empty: the 'projects' folder of a local LocalCoder clone, or %USERPROFILE%\\.localcoder when installed from GitHub.",
+      "default": ""
+    }
+  }
+}

@@ -84,7 +84,12 @@ function Resolve-LocalCoderCredential {
     switch ("$($Spec['Source'])") {
         'none' { return $script:NoKeyPlaceholder }
         'env' {
+            # Process first, then the saved User and Machine values, so a key set
+            # with SetEnvironmentVariable(..., 'User') works without restarting
+            # the program that launched this one.
             $v = [Environment]::GetEnvironmentVariable($Spec['Name'])
+            if (-not $v) { $v = [Environment]::GetEnvironmentVariable($Spec['Name'], 'User') }
+            if (-not $v) { $v = [Environment]::GetEnvironmentVariable($Spec['Name'], 'Machine') }
             if (-not $v) { throw "Credential not found: environment variable '$($Spec['Name'])' is empty or unset." }
             return $v
         }
