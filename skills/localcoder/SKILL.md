@@ -39,7 +39,10 @@ If it is off, offer to turn it on. Do not queue tasks for a project that is off.
    key, read it, or put it in a command.
 4. Ask whether you may hand sub-tasks to the local model on your own from now
    on, without asking each time. If yes, include `AutoDelegate: true`.
-5. Call `enable`, then `status`, and report what still needs attention.
+5. Leave out `Worker` unless the user names one: the plugin's Default worker
+   option decides. If `enable` says the worker is disabled, tell the user it is
+   switched off in the plugin options (it is not installed on this machine).
+6. Call `enable`, then `status`, and report what still needs attention.
 
 ## Auto-delegation (standing permission)
 

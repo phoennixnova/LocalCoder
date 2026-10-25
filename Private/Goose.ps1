@@ -32,8 +32,14 @@ function Resolve-LocalCoderGooseExe {
         throw "Goose not found at $name (Goose.Exe in project.psd1)."
     }
     $cmd = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $cmd) { throw "Goose ('$name') is not on PATH. Install it or set Goose.Exe in project.psd1 to its full path." }
-    $cmd.Source
+    if ($cmd) { return $cmd.Source }
+    # The machine-wide path (LOCALCODER_GOOSE_EXE, the plugin's Goose path option).
+    $machine = (Get-LocalCoderWorkerPolicy).GooseExe
+    if ($machine) {
+        if (Test-Path -LiteralPath $machine) { return $machine }
+        throw "Goose not found at $machine (LOCALCODER_GOOSE_EXE / the plugin's Goose path option)."
+    }
+    throw "Goose ('$name') is not on PATH. Install it, set Goose.Exe in project.psd1 to its full path, or set the plugin's Goose path option."
 }
 
 function Get-LocalCoderGooseArgs {

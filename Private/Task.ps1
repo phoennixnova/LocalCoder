@@ -298,6 +298,7 @@ function Invoke-LocalCoderTaskCore {
                                  Attempts = 0; History = @(); Worker = "$($cfg.Worker)"; LogDir = $logDir; PullRequest = '' }
     $status = New-LocalCoderStatus -Project $Project -Issue $Issue
 
+    Assert-LocalCoderWorkerEnabled -Worker "$($cfg.Worker)"           # throws before any claim
     $task = New-LocalCoderTaskWorktree -Project $Project -Number $n   # throws before any claim
     $result.Branch = $task.Branch; $result.Worktree = $task.Path
     Set-LocalCoderIssueState -Project $Project -Number $n -To Claimed -Comment "Claimed by LocalCoder ($($cfg.Worker)). Branch ``$($task.Branch)``, worktree ``$($task.Path)``."

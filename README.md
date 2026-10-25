@@ -232,6 +232,24 @@ every `docs` directory); a slash elsewhere anchors it at the repo root
 
 ## Workers, retries and failure categories
 
+**Which workers this machine has** is set once per machine, not per project.
+In the Claude plugin's options (Customize > Plugins > localcoder):
+
+| Plugin option | Environment variable | Meaning |
+|---|---|---|
+| Default worker | `LOCALCODER_DEFAULT_WORKER` | `aider` or `goose`: what a newly enabled project uses |
+| Disabled worker | `LOCALCODER_DISABLED_WORKER` | `aider` or `goose` when it is not installed: never run or checked, and refused for a project |
+| Goose path | `LOCALCODER_GOOSE_EXE` | goose.exe's full path when it is not on `PATH` (a project's `Goose.Exe` wins) |
+
+From a terminal, set the environment variables at user scope instead, e.g.:
+
+```powershell
+[Environment]::SetEnvironmentVariable('LOCALCODER_DEFAULT_WORKER', 'goose', 'User'); [Environment]::SetEnvironmentVariable('LOCALCODER_GOOSE_EXE', 'D:\aitools\goose\goose-package\goose.exe', 'User')
+```
+
+A task whose project uses a disabled worker is refused before anything is
+claimed. `Install.ps1` requires only the default worker; the other is optional.
+
 `Worker = 'goose'` runs Goose headless (`goose run --output-format stream-json`)
 instead of Aider. Goose edits files through its own tools and can run the test
 command itself; LocalCoder then commits what it left.

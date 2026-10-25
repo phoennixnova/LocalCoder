@@ -43,7 +43,11 @@ function Test-LocalCoderProject {
         try { $null = Resolve-LocalCoderCredential $cfg.Provider.Credential; & $add OK 'credential' (Get-LocalCoderCredentialDescription $cfg.Provider.Credential) }
         catch { & $add FAIL 'credential' $_.Exception.Message }
 
-        if ($cfg.Worker -eq 'goose') {
+        $policy = Get-LocalCoderWorkerPolicy
+        foreach ($w in $policy.Problems) { & $add WARN 'worker options' $w }
+        if ($policy.Disabled -and $cfg.Worker -eq $policy.Disabled) {
+            & $add FAIL 'worker' "this project uses '$($cfg.Worker)', which is disabled on this machine; re-register with -Worker $($policy.Default)"
+        } elseif ($cfg.Worker -eq 'goose') {
             try { & $add OK 'goose' (Resolve-LocalCoderGooseExe $p) } catch { & $add FAIL 'goose' $_.Exception.Message }
             if (-not (Get-LocalCoderProvider $cfg.Provider.Kind).GooseEnv) { & $add FAIL 'goose provider' "provider '$($cfg.Provider.Kind)' has no Goose mapping" }
         } else {

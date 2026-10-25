@@ -21,8 +21,11 @@ function Register-LocalCoderProject {
     -AutoDelegate $true is the project's standing permission for Claude to hand
     tasks to the local model without asking each time; $false withdraws it.
 
-    -Worker picks the coding agent: 'aider' (default) or 'goose'. -GooseExe is
-    goose.exe's full path when it is not on PATH.
+    -Worker picks the coding agent: 'aider' or 'goose'. A new project without
+    -Worker gets this machine's default (LOCALCODER_DEFAULT_WORKER, the
+    plugin's 'Default worker' option; aider when unset). A worker switched off
+    with LOCALCODER_DISABLED_WORKER is refused. -GooseExe is goose.exe's full
+    path when it is not on PATH.
 
     Credentials: pass where the key lives, never the key.
       -CredentialEnv MY_KEY          read $env:MY_KEY at run time
@@ -88,7 +91,13 @@ function Register-LocalCoderProject {
         foreach ($k in $map.Keys) { if ($PSBoundParameters.ContainsKey($k)) { $cfg[$map[$k]] = $PSBoundParameters[$k] } }
         $pmap = @{ ProviderKind = 'Kind'; BaseUrl = 'BaseUrl'; Model = 'Model'; ContextWindow = 'ContextWindow'; MaxOutputTokens = 'MaxOutputTokens' }
         foreach ($k in $pmap.Keys) { if ($PSBoundParameters.ContainsKey($k)) { $cfg['Provider'][$pmap[$k]] = $PSBoundParameters[$k] } }
-        if ($Worker) { $cfg['Worker'] = $Worker }
+        $policy = Get-LocalCoderWorkerPolicy
+        foreach ($w in $policy.Problems) { Write-Host "  warning: $w" -ForegroundColor Yellow }
+        if ($Worker) { Assert-LocalCoderWorkerEnabled -Worker $Worker -Policy $policy; $cfg['Worker'] = $Worker }
+        elseif (-not $existing) { $cfg['Worker'] = $policy.Default }
+        elseif ($policy.Disabled -and $cfg['Worker'] -eq $policy.Disabled) {
+            Write-Host "  warning: this project uses worker '$($cfg['Worker'])', which is disabled on this machine; tasks will refuse to run until you pass -Worker $($policy.Default)." -ForegroundColor Yellow
+        }
         if ($GooseExe) { $cfg['Goose']['Exe'] = $GooseExe }
         if ($CredentialEnv) { $cfg['Provider']['Credential'] = [ordered]@{ Source = 'env'; Name = $CredentialEnv } }
         elseif ($CredentialTarget) { $cfg['Provider']['Credential'] = [ordered]@{ Source = 'wincred'; Target = $CredentialTarget } }

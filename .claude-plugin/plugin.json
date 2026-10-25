@@ -11,6 +11,24 @@
       "sensitive": true,
       "default": ""
     },
+    "defaultWorker": {
+      "type": "string",
+      "title": "Default worker",
+      "description": "The coding agent a newly enabled project uses: aider or goose. Empty: aider (or the one that is not disabled). A project can still be switched with enable's Worker setting.",
+      "default": "aider"
+    },
+    "disabledWorker": {
+      "type": "string",
+      "title": "Disabled worker",
+      "description": "A worker that is not installed on this machine: aider or goose. LocalCoder never runs or checks it, and refuses to enable a project with it. Empty: both are available.",
+      "default": ""
+    },
+    "gooseExe": {
+      "type": "string",
+      "title": "Goose path",
+      "description": "Optional. Full path to goose.exe when it is not on PATH, e.g. D:\\aitools\\goose\\goose.exe. A project's own Goose.Exe setting wins.",
+      "default": ""
+    },
     "stateDir": {
       "type": "string",
       "title": "LocalCoder state folder",
