@@ -13,6 +13,10 @@
 #   AiderModel  scriptblock param($ProviderConfig) -> model name for Aider
 #   DriverEnv   scriptblock param($ProviderConfig, $ApiKey) -> hashtable of env
 #               vars the driver needs, set in process for one run only
+#   GooseEnv    optional scriptblock param($ProviderConfig, $ApiKey) -> hashtable
+#               of env vars selecting and authenticating Goose's provider
+#               (GOOSE_PROVIDER plus that provider's host/key variables). A
+#               provider without one cannot run Worker = 'goose'.
 
 $script:Providers = [ordered]@{}
 
@@ -23,11 +27,12 @@ function Register-LocalCoderProvider {
         [Parameter(Mandatory)][scriptblock]$Test,
         [Parameter(Mandatory)][scriptblock]$AiderModel,
         [Parameter(Mandatory)][scriptblock]$DriverEnv,
+        [scriptblock]$GooseEnv,
         [string]$Description = ''
     )
     $script:Providers[$Kind] = [pscustomobject]@{
         Kind = $Kind; Guarantee = $Guarantee; Test = $Test
-        AiderModel = $AiderModel; DriverEnv = $DriverEnv; Description = $Description
+        AiderModel = $AiderModel; DriverEnv = $DriverEnv; GooseEnv = $GooseEnv; Description = $Description
     }
 }
 

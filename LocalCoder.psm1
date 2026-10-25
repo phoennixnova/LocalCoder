@@ -21,4 +21,5 @@ Export-ModuleMember -Function @(
     'Test-LocalCoderProject'
     'Unregister-LocalCoderProject'
     'Get-LocalCoderProject'
+    'Get-LocalCoderStatus'
 )

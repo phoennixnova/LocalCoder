@@ -6,8 +6,9 @@ function Test-LocalCoderProject {
     .DESCRIPTION
     Checks: config loads and validates; state and worktrees live outside the
     repo; the repo and origin match the registration; the credential resolves
-    (the value is never shown); Aider and context files are found; GitHub is
-    reachable and the four labels exist; the model's readiness (read-only,
+    (the value is never shown); the worker (Aider or Goose) and context files
+    are found; GitHub is reachable and the four labels exist; the model's
+    readiness (read-only,
     reported with its guarantee - an unloaded model is a note, not a failure);
     and the footprint against the registration baseline.
 
@@ -42,7 +43,16 @@ function Test-LocalCoderProject {
         try { $null = Resolve-LocalCoderCredential $cfg.Provider.Credential; & $add OK 'credential' (Get-LocalCoderCredentialDescription $cfg.Provider.Credential) }
         catch { & $add FAIL 'credential' $_.Exception.Message }
 
-        try { & $add OK 'aider' (Resolve-LocalCoderAiderExe $p) } catch { & $add FAIL 'aider' $_.Exception.Message }
+        $policy = Get-LocalCoderWorkerPolicy
+        foreach ($w in $policy.Problems) { & $add WARN 'worker options' $w }
+        if ($policy.Disabled -and $cfg.Worker -eq $policy.Disabled) {
+            & $add FAIL 'worker' "this project uses '$($cfg.Worker)', which is disabled on this machine; re-register with -Worker $($policy.Default)"
+        } elseif ($cfg.Worker -eq 'goose') {
+            try { & $add OK 'goose' (Resolve-LocalCoderGooseExe $p) } catch { & $add FAIL 'goose' $_.Exception.Message }
+            if (-not (Get-LocalCoderProvider $cfg.Provider.Kind).GooseEnv) { & $add FAIL 'goose provider' "provider '$($cfg.Provider.Kind)' has no Goose mapping" }
+        } else {
+            try { & $add OK 'aider' (Resolve-LocalCoderAiderExe $p) } catch { & $add FAIL 'aider' $_.Exception.Message }
+        }
         $ctx = Resolve-LocalCoderContextFiles -Project $p
         if ($ctx.Missing.Count) { & $add WARN 'context files' ("missing: " + ($ctx.Missing -join ', ')) } else { & $add OK 'context files' ($ctx.Files -join ', ') }
 

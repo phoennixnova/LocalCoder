@@ -1,6 +1,6 @@
 {
   "name": "localcoder",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Hand mechanical coding tasks to a local model (LM Studio / OpenAI-compatible) through LocalCoder: issue queue, isolated worktree, tests, PR. Nothing is written into your project.",
   "author": { "name": "phoennixnova" },
   "userConfig": {
@@ -9,6 +9,24 @@
       "title": "Local server API key",
       "description": "Optional. The key your local model server requires. Kept in secure storage and handed only to LocalCoder's processes as LOCALCODER_API_KEY. Leave empty to use a LOCALCODER_API_KEY environment variable instead, or if the server needs no key.",
       "sensitive": true,
+      "default": ""
+    },
+    "defaultWorker": {
+      "type": "string",
+      "title": "Default worker",
+      "description": "The coding agent a newly enabled project uses: aider or goose. Empty: aider (or the one that is not disabled). A project can still be switched with enable's Worker setting.",
+      "default": "aider"
+    },
+    "disabledWorker": {
+      "type": "string",
+      "title": "Disabled worker",
+      "description": "A worker that is not installed on this machine: aider or goose. LocalCoder never runs or checks it, and refuses to enable a project with it. Empty: both are available.",
+      "default": ""
+    },
+    "gooseExe": {
+      "type": "string",
+      "title": "Goose path",
+      "description": "Optional. Full path to goose.exe when it is not on PATH, e.g. D:\\aitools\\goose\\goose.exe. A project's own Goose.Exe setting wins.",
       "default": ""
     },
     "stateDir": {

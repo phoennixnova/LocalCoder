@@ -99,6 +99,11 @@ Register-LocalCoderProvider -Kind 'myruntime' -Guarantee 'resident' `
 - `-AiderModel` and `-DriverEnv` say how Aider reaches the model. `openai/<model>`
   with `OPENAI_API_BASE`/`OPENAI_API_KEY` works for any OpenAI-compatible
   server; another LiteLLM prefix works too, with the env vars that prefix reads.
+- `-GooseEnv` (optional) says how Goose reaches the model: `GOOSE_PROVIDER` and
+  that Goose provider's host and key variables (`lmstudio`: `LMSTUDIO_HOST`,
+  `LMSTUDIO_API_KEY`; `openai`: `OPENAI_HOST`, `OPENAI_BASE_PATH`,
+  `OPENAI_API_KEY`). Without it the provider works with Aider only, and
+  `Worker = 'goose'` is refused at run time and by `Test-LocalCoderProject`.
 
 Before writing a `resident` provider, **verify the status route from that
 runtime's own documentation**, and check that it does not load anything as a

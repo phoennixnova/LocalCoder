@@ -39,7 +39,10 @@ If it is off, offer to turn it on. Do not queue tasks for a project that is off.
    key, read it, or put it in a command.
 4. Ask whether you may hand sub-tasks to the local model on your own from now
    on, without asking each time. If yes, include `AutoDelegate: true`.
-5. Call `enable`, then `status`, and report what still needs attention.
+5. Leave out `Worker` unless the user names one: the plugin's Default worker
+   option decides. If `enable` says the worker is disabled, tell the user it is
+   switched off in the plugin options (it is not installed on this machine).
+6. Call `enable`, then `status`, and report what still needs attention.
 
 ## Auto-delegation (standing permission)
 
@@ -78,7 +81,31 @@ tell the user to load the model in LM Studio, because LocalCoder never loads
 one. `run_task` checks the model again, then starts the worker in the
 background and returns at once. Do not poll it. Its result arrives later as a
 "LocalCoder task run finished" message. Exit 1 means blocked: the issue has a
-comment naming the gate that failed, so report that.
+comment naming the failure category, so report that. If the user asks how a
+run is going, call `progress` (read-only): it shows the phase, the attempt, how
+long since the worker's last event, and tool calls. Verdict `silent` or
+`orphaned` means the worker or LocalCoder itself stopped; say so.
+
+A run makes at most two attempts: a retryable failure (`tests`, `no-changes`,
+`turn-limit`, `worker-stalled`, `worker-crash`, `protected-path`) is retried
+once with the failure fed back. A PR that needed the retry says so in its body;
+review it with that in mind.
+
+## When a run is blocked
+
+Do not do the worker's job yourself. Never write the task's code on the
+`localcoder/task-<n>` branch or in its worktree to get past a failed gate: that
+hides the failure, and the PR then claims work the local model did not do.
+Report the failure category and the reason, then offer one of:
+
+- Re-run with `run_task` after fixing the cause: a clearer issue body, the
+  right Files line, or `enable` with a changed setting (for repeated edit-format
+  failures, `Aider.EditFormat` set to `whole` in the project's config). The
+  category points at the fix: `provider-auth` / `provider-unreachable` is the
+  server or key, `context-overflow` needs a larger loaded context or a smaller
+  task, `turn-limit` a narrower task, `tests` / `no-changes` a clearer spec.
+- Hand the task back: if the user wants it done now, do it on your own branch
+  as ordinary work, with their go-ahead, and close the issue saying so.
 
 ## Reviewing (after a run finishes with a PR)
 

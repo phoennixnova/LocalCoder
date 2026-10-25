@@ -101,6 +101,45 @@ InModuleScope LocalCoder {
             $t.Settings | Should Match "name: 'openai/m'"
         }
         It 'quotes YAML strings safely' { ConvertTo-LocalCoderYamlString "it's" | Should Be "'it''s'" }
+        It 'passes --edit-format before extra args when given' {
+            $e = Get-LocalCoderAiderArgs -Paths $paths -MessageFile 'm' -HistoryPrefix 'h' -TaskFiles @('a.cs') -EditFormat 'whole' -ExtraArgs @('--verbose')
+            $e[[array]::IndexOf($e, '--edit-format') + 1] | Should Be 'whole'
+            $e[-1] | Should Be '--verbose'
+        }
+        It 'omits --edit-format when not given' { $a -contains '--edit-format' | Should Be $false }
+    }
+
+    Describe 'Edit format selection' {
+        It 'switches to whole when the task creates a file' { Select-LocalCoderEditFormat -Configured 'diff' -NewFiles @('src/New.cs') | Should Be 'whole' }
+        It 'keeps the configured format for edits to existing files' { Select-LocalCoderEditFormat -Configured 'diff' -NewFiles @() | Should Be 'diff' }
+        It 'keeps whole as whole' { Select-LocalCoderEditFormat -Configured 'whole' -NewFiles @('a.cs') | Should Be 'whole' }
+    }
+
+    Describe 'Get-LocalCoderNewTaskFiles' {
+        $repo = Join-Path ([IO.Path]::GetTempPath()) ("lc-new-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $repo | Out-Null
+        & git -C $repo init -q 2>&1 | Out-Null
+        Set-Content -LiteralPath (Join-Path $repo 'old.cs') -Value 'x'
+        & git -C $repo add old.cs 2>&1 | Out-Null
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m init 2>&1 | Out-Null
+        New-Item -ItemType File -Path (Join-Path $repo 'empty.cs') | Out-Null   # what Aider leaves behind
+        $r = @(Get-LocalCoderNewTaskFiles -Path $repo -Files @('old.cs', 'empty.cs', 'sub/missing.cs'))
+        Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
+
+        It 'reports files not in HEAD, including empty untracked ones' { ($r -join '|') | Should Be 'empty.cs|sub/missing.cs' }
+    }
+
+    Describe 'Get-LocalCoderNoCommitReason' {
+        It 'names the edit format when the model replied but nothing applied' {
+            $t = Get-LocalCoderNoCommitReason -Output "Creating empty file x.cs`n``````csharp`nclass X {}`n```````nTokens: 8.2k sent, 922 received." -EditFormat 'diff' -ExitCode 0
+            $t | Should Match "did not follow the 'diff' edit format"
+        }
+        It 'says when edits applied without a commit' {
+            Get-LocalCoderNoCommitReason -Output "Applied edit to x.cs`nTokens: 1k sent, 9 received." -EditFormat 'diff' -ExitCode 0 | Should Match 'committed none'
+        }
+        It 'falls back to the plain message' {
+            Get-LocalCoderNoCommitReason -Output 'boom' -EditFormat 'diff' -ExitCode 1 | Should Be 'The worker produced no commits (aider exited 1). Zero commits is a failure whatever the driver reported.'
+        }
     }
 
     Describe 'Worker prompt' {
