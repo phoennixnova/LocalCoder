@@ -15,14 +15,14 @@ InModuleScope LocalCoder {
             try {
                 [Environment]::SetEnvironmentVariable($name, 'from-process')
                 Resolve-LocalCoderCredential @{ Source = 'env'; Name = $name } | Should Be 'from-process'
-            } finally { [Environment]::SetEnvironmentVariable($name, $null) }
+            } finally { [Environment]::SetEnvironmentVariable($name, [NullString]::Value) }
         }
         It 'falls back to the saved User value when the process has not inherited it' {
             try {
                 [Environment]::SetEnvironmentVariable($name, 'from-user', 'User')
-                [Environment]::SetEnvironmentVariable($name, $null)
+                [Environment]::SetEnvironmentVariable($name, [NullString]::Value)
                 Resolve-LocalCoderCredential @{ Source = 'env'; Name = $name } | Should Be 'from-user'
-            } finally { [Environment]::SetEnvironmentVariable($name, $null, 'User') }
+            } finally { [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'User') }
         }
         It 'throws naming the variable, never a value, when it is unset everywhere' {
             { Resolve-LocalCoderCredential @{ Source = 'env'; Name = $name } } | Should Throw $name
