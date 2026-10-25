@@ -1,6 +1,6 @@
 {
   "name": "localcoder",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Hand mechanical coding tasks to a local model (LM Studio / OpenAI-compatible) through LocalCoder: issue queue, isolated worktree, tests, PR. Nothing is written into your project.",
   "author": { "name": "phoennixnova" },
   "userConfig": {

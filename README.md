@@ -71,8 +71,9 @@ running `Watch-LocalCoderQueue` in your own terminal.
 ## Requirements
 
 - Windows, PowerShell 7 (`pwsh`) or Windows PowerShell 5.1.
-- `git`, the GitHub CLI `gh` (logged in), and [Aider](https://aider.chat) on
-  `PATH` (or set `Aider.Exe` in the project config).
+- `git`, the GitHub CLI `gh` (logged in), and a worker: [Aider](https://aider.chat)
+  (the default) or [Goose](https://github.com/aaif-goose/goose) 1.56 or later,
+  on `PATH` or named by `Aider.Exe` / `Goose.Exe` in the project config.
 - An inference server: LM Studio locally, or any OpenAI-compatible endpoint.
 
 **Execution policy.** Importing a module runs its `.psm1`, which an execution
@@ -120,7 +121,9 @@ this repo's `.gitignore` excludes):
 | `conventions.md` | Read-only context for the worker (from `templates\`). Edit it. |
 | `baseline.json` | Footprint snapshot taken at first registration. |
 | `aider\` | Aider's config, model settings and metadata - regenerated every run. |
-| `logs\` | Prompts, Aider output and history, setup and test logs, per task. |
+| `goose\` | Goose's config, sessions db, logs and model catalog (`GOOSE_PATH_ROOT`), when `Worker = 'goose'`. |
+| `logs\` | Per task and attempt (`task-<n>.a<k>.*`): prompts, worker output (Goose's stream-json events), setup and test logs. |
+| `status.json` | The heartbeat: what the current or last task is doing. See `Get-LocalCoderStatus`. |
 
 It also creates the four state labels on GitHub (`-SkipLabels` to skip). The
 GitHub repo is derived from a `github.com` origin, or pass `-GitHubRepo owner/name`.
@@ -169,13 +172,15 @@ Test-LocalCoderModel                 # read-only readiness check
 Invoke-LocalCoderTask                # run the oldest queued task (or -Issue 12)
 Watch-LocalCoderQueue                # supervisor: run tasks as they arrive
 Merge-LocalCoderTask -Issue 12       # the merge gate, after you review the PR
+Get-LocalCoderStatus                 # live progress of the running task, or how the last one ended
 ```
 
 | Command | What it does | Exit codes |
 |---|---|---|
 | `New-LocalCoderTask` | Files an issue labelled `agent:queued`. `-Files` become a `Files:` line passed to Aider as `--file`. | 0, 1 |
 | `Test-LocalCoderModel` | Provider's read-only readiness check, with the guarantee it can give. Never sends an inference request. | 0 ready, 3 not |
-| `Invoke-LocalCoderTask` | Model check first; then claim, worktree at `<repo>.worktrees\task-<n>`, setup on a fresh worktree, Aider with a hard timeout, judge by commits, protected paths, tests, push, PR, `agent:review`. A failure after the claim moves the issue to `agent:blocked` with a comment naming the gate. | 0 review/empty, 1 blocked, 3 model not ready |
+| `Invoke-LocalCoderTask` | Model check first; then claim, worktree at `<repo>.worktrees\task-<n>`, setup on a fresh worktree, then one attempt: the worker (Aider or Goose) with a hard timeout, judge by commits, protected paths, tests. A retryable failure gets one more attempt with the failure fed back. Then push, PR, `agent:review`. A failure after the claim moves the issue to `agent:blocked` with a comment naming its failure category. | 0 review/empty, 1 blocked, 3 model not ready |
+| `Get-LocalCoderStatus` | Reads the heartbeat: phase, attempt, the worker's last event, tool calls, tokens, failure category. Verdict `running`, `silent`, `orphaned` or `finished`. | 0, 1 no status yet, 2 silent/orphaned |
 | `Watch-LocalCoderQueue` | Polls; while the model is down it claims nothing, prints the reason once, and prints once when it is back. `-MaxPolls`, `-MaxTasks`, `-PollSeconds`. | 0 |
 | `Merge-LocalCoderTask` | Conflict markers, rebase in progress, dirty worktree, fetch, rebase **in the worktree**, protected paths, tests on the rebased result, `push --force-with-lease`, PR by head branch, squash merge, cleanup. `-NoMerge` stops after the push. | 0, 1, 2 rebase conflict, 4 markers |
 
@@ -200,14 +205,18 @@ Registration writes every key with its default; the ones you will touch:
 | `BranchPrefix` | `localcoder/task-` | Task branches are `<prefix><issue>` |
 | `SetupCommand`, `SetupTimeoutSeconds` | `''`, 900 | Runs only on a freshly created worktree |
 | `TestCommand`, `TestTimeoutSeconds` | required, 1800 | Run by the worker and again by the merge gate |
-| `WorkerTimeoutSeconds` | 1800 | Hard timeout around Aider; the process tree is killed |
+| `Worker` | `aider` | The coding agent: `aider` or `goose` |
+| `WorkerTimeoutSeconds` | 1800 | Hard timeout around the worker; the process tree is killed |
+| `WorkerStallSeconds` | 600 | No worker output for this long and the worker is killed as stalled |
+| `WorkerRetries` | 1 | One more attempt after a retryable failure (0 turns retries off) |
 | `PollSeconds` | 30 | Supervisor poll interval |
 | `ProtectedPaths` | `.gitignore`, `.gitattributes` | A diff touching any of these rejects the task |
 | `ContextFiles` | `conventions.md` | Read-only context; relative to the state dir, or absolute |
 | `WorktreeRoot` | `<repo>.worktrees` | Must be outside the repo |
 | `Labels` | `agent:queued/claimed/review/blocked` | State labels |
 | `Provider` | LM Studio | See below |
-| `Aider` | `Exe`, `EditFormat`, `MapTokens`, `ExtraArgs` | Driver options |
+| `Aider` | `Exe`, `EditFormat`, `MapTokens`, `ExtraArgs` | Aider options |
+| `Goose` | `Exe`, `MaxTurns` (50), `Extensions` (`developer`), `ExtraArgs` | Goose options |
 
 Setup and test commands are PowerShell command lines, run as a child of the
 PowerShell you are using, in the worktree, with the same git safety settings as
@@ -220,6 +229,62 @@ directory. As in `.gitignore`, a pattern with no slash except a trailing one
 matches at any depth (`.gitignore` also protects nested ones; `docs/` protects
 every `docs` directory); a slash elsewhere anchors it at the repo root
 (`src/db/`).
+
+## Workers, retries and failure categories
+
+`Worker = 'goose'` runs Goose headless (`goose run --output-format stream-json`)
+instead of Aider. Goose edits files through its own tools and can run the test
+command itself; LocalCoder then commits what it left.
+
+Both workers are run streaming, which gives:
+
+- **Heartbeat.** `status.json` is rewritten about once a second with the time of
+  the worker's last output and its progress: Goose's events, tool calls and
+  failed tool calls; Aider's output lines and applied edits; tokens for both.
+  `Get-LocalCoderStatus` (or the plugin's `progress` tool) reads it.
+- **Stall watchdog.** No output for `WorkerStallSeconds` and the worker is
+  killed as `worker-stalled`, without waiting out `WorkerTimeoutSeconds`.
+- **Dead-server cut-off.** Aider retries an unreachable server with backoff for
+  minutes; after four connection retries LocalCoder stops it as
+  `provider-unreachable`.
+- **Specific errors.** Goose reports authentication, context overflow and
+  connection failures as typed events; for Aider they are read from its
+  `litellm` error lines. Either way they become `provider-auth`,
+  `context-overflow` or `provider-unreachable`, not `no-changes`.
+
+Goose's system prompt and tool definitions take 4,000-20,000 tokens of context
+before any file is read, so load the model with a generous context.
+
+Every way a task ends blocked has a **failure category**, named in the issue
+comment, the status file and the `-PassThru` result:
+
+| Category | Retried | Meaning |
+|---|---|---|
+| `setup` | no | Setup command failed or timed out |
+| `task-files` | no | The issue's `Files:` line is unusable |
+| `provider-auth` | no | The model server refused the credential |
+| `provider-unreachable` | no | The model server could not be reached |
+| `context-overflow` | no | The conversation outgrew the loaded context |
+| `worker-timeout` | no | Ran past `WorkerTimeoutSeconds` |
+| `worker-stalled` | yes | No output for `WorkerStallSeconds` |
+| `worker-crash` | yes | The worker exited abnormally |
+| `turn-limit` | yes | Used all `Goose.MaxTurns` without changing anything |
+| `no-changes` | yes | Finished without changing a file |
+| `protected-path` | yes | The diff touches a protected path |
+| `tests` | yes | Changed files, tests fail |
+| `push`, `pull-request`, `error` | no | After the worker: git push, gh, or LocalCoder itself |
+
+A retry gets the original prompt plus the failure. After `tests` it keeps the
+first attempt's commits and asks for a fix; after anything else the worktree is
+reset to the base branch first. The PR body lists any failed attempt.
+
+**Watching from outside.** `Get-LocalCoderStatus` sets exit code 2 when the
+worker has gone silent or the LocalCoder process itself is gone (`orphaned`:
+killed, crashed, machine slept), so a scheduled check can act on the code alone:
+
+```powershell
+Import-Module X:\dev\qwen-worker\LocalCoder.psd1; Get-LocalCoderStatus -Project X:\App-Projects\MyApp; if ($LASTEXITCODE -eq 2) { Write-Warning 'LocalCoder needs attention' }
+```
 
 ## Providers and credentials
 
@@ -301,6 +366,8 @@ JWTs, private keys, ...) or a key-named setting holding a string.
 | `.gitignore` | Never edited: `--no-gitignore` (verified: Aider's defaults add `.aider*` to it) |
 | Worktrees | `<repo>.worktrees\`, a sibling of the repo |
 | Aider's repo-map cache `.aider.tags.cache.v<N>` | Written into the **worktree**; Aider has no option to move it. The merge gate's dirty check disregards it by name. It is never in the main checkout and disappears with the worktree. |
+| Goose config, sessions, logs | Tool-side `goose\` via `GOOSE_PATH_ROOT`; `--no-profile` ignores any Goose config; your own `%APPDATA%\Block\goose` is never read |
+| Goose in the worktree | Nothing. It reads a project's `.goosehints` if there is one (the project's file). LocalCoder commits Goose's edits; Goose never commits |
 | Branches, commits, PRs | `localcoder/task-*` branches - the point of the tool |
 
 Two limits worth knowing:

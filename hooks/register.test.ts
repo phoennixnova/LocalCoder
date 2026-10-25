@@ -29,7 +29,7 @@ test('registers every LocalCoder tool, eagerly', async ($, on) => {
   const seen = fresh()
   engine(on, seen, () => ({ exitCode: 0, stdout: '{"on":false,"auto":false}' }))
   await $.session.start(START)
-  expect(seen.tools.sort()).toEqual(['check_model', 'delegate', 'disable', 'enable', 'merge_task', 'models', 'new_task', 'projects', 'run_task', 'status'])
+  expect(seen.tools.sort()).toEqual(['check_model', 'delegate', 'disable', 'enable', 'merge_task', 'models', 'new_task', 'progress', 'projects', 'run_task', 'status'])
 })
 
 test('enable passes only declared settings, never the key in the args', { options: { apiKey: 'sekret-123' } }, async ($, on) => {

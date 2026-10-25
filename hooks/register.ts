@@ -91,8 +91,16 @@ const SPECS: Spec[] = [
     name: 'status',
     command: 'Test-LocalCoderProject',
     description:
-      'Read-only check of LocalCoder for the current project: whether it is turned on (registered), config, credential, Aider, GitHub labels, model readiness, and that the repo is untouched. Also says whether a task run or merge is in progress.',
+      'Read-only check of LocalCoder for the current project: whether it is turned on (registered), config, credential, the worker (Aider or Goose), GitHub labels, model readiness, and that the repo is untouched. Also says whether a task run or merge is in progress.',
     timeoutMs: 120_000,
+  },
+  {
+    name: 'progress',
+    command: 'Get-LocalCoderStatus',
+    description:
+      "Live progress of the running LocalCoder task, or how the last one ended, from the worker's heartbeat file: phase, attempt, seconds since the worker's last event, tool calls, tokens, and the failure category if it ended blocked. Verdict 'silent' or 'orphaned' (exit 2) means the worker or LocalCoder itself has stopped responding. Read-only; safe while a run is in progress.",
+    timeoutMs: 30_000,
+    exits: { 0: 'running or finished', 1: 'no task has run yet', 2: 'silent or orphaned worker' },
   },
   {
     name: 'projects',
@@ -124,6 +132,8 @@ const SPECS: Spec[] = [
       GitHubRepo: S('owner/name, when origin is not on github.com'),
       BaseBranch: S('Branch tasks start from and merge into'),
       SkipLabels: B('Do not create the GitHub state labels'),
+      Worker: S("Coding agent: 'aider' (default) or 'goose'"),
+      GooseExe: S('Full path to goose.exe when it is not on PATH'),
       AutoDelegate: B('Standing permission for you to hand sub-tasks to the local model without asking each time. Set it only when the user says so; false withdraws it'),
     },
     timeoutMs: 180_000,
@@ -176,7 +186,7 @@ const SPECS: Spec[] = [
       'Starts the local model on the oldest queued task (or Issue) in the background and returns at once. Checks the model first and claims nothing if it is not ready. When it finishes, its result arrives as a new message: then review the PR.',
     fields: { Issue: I('Issue number; default the oldest queued') },
     background: 'task run',
-    exits: { 0: 'PR opened for review (or nothing queued)', 1: 'blocked; the issue has a comment naming the failed gate', 3: 'model not ready; nothing claimed' },
+    exits: { 0: 'PR opened for review (or nothing queued)', 1: 'blocked; the issue has a comment naming the failure category', 3: 'model not ready; nothing claimed' },
   },
   {
     name: 'merge_task',

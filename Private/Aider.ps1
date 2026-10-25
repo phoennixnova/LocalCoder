@@ -56,7 +56,7 @@ function Get-LocalCoderAiderFileContent {
         'auto-commits: true'
         'auto-lint: false'
         'auto-test: false'
-        'stream: false'
+        'stream: true'
         'pretty: false'
         'fancy-input: false'
         'detect-urls: false'
@@ -201,6 +201,114 @@ function Get-LocalCoderNoCommitReason {
         return "$base The model replied, but Aider applied no edit: the reply did not follow the '$EditFormat' edit format (usually a bare code block with no file name or SEARCH/REPLACE markers). Files Aider created for the task are left empty in the worktree. Re-run the task, or set Aider.EditFormat to 'whole' for this project."
     }
     $base
+}
+
+# Aider streams its reply (stream: true, pretty: false; PYTHONUNBUFFERED=1 in
+# its environment so Python does not hold output back in a pipe buffer), and
+# LocalCoder reads it line by line as the heartbeat. What the lines carry,
+# from Aider 0.86:
+#   Applied edit to <file>                 an edit landed
+#   Commit <sha> <message>                 Aider committed it
+#   Tokens: 2.1k sent, 150 received.       per model call
+#   litellm.<Kind>Error: ...               a provider error, wrapped at ~80
+#                                          columns; Aider then prints
+#   Retrying in <n> seconds...             and backs off, doubling, for minutes
+# A refused key exits 0 after one litellm error. A server that is down makes
+# Aider retry with backoff while printing, so the stall watchdog never fires;
+# the abort check stops it after $script:AiderConnectionRetryLimit retries.
+
+$script:AiderConnectionRetryLimit = 4   # 1+2+4+8 s of backoff, then give up
+
+$script:AiderErrorPatterns = [ordered]@{
+    'provider-auth'        = 'AuthenticationError|PermissionDeniedError|API (token|key) (is required|provided)|Malformed .{0,40}token|Incorrect API key|invalid[_ ]api[_ ]key|\b401\b|Unauthorized'
+    'context-overflow'     = 'ContextWindowExceededError|context_length_exceeded|maximum context length|context length (exceeded|of)|exceeds the .{0,40}token limit|exhausted (its )?context window|greater than the context length'
+    'provider-unreachable' = 'APIConnectionError|Connection error|Connection refused|Failed to establish a new connection|ConnectError|getaddrinfo failed|Name or service not known'
+}
+
+function New-LocalCoderAiderState {
+    @{
+        Lines = 0; LastEventAt = $null; Edits = 0; LastEdit = ''; Commits = 0
+        SentTokens = 0; ReceivedTokens = 0; Retries = 0; ConnectionRetries = 0
+        Output = (New-Object System.Text.StringBuilder)
+    }
+}
+
+function ConvertFrom-LocalCoderTokenCount {
+    # '2.1k' -> 2100, '150' -> 150. Pure.
+    param([string]$Number, [string]$Suffix)
+    $v = [double]::Parse($Number, [Globalization.CultureInfo]::InvariantCulture)
+    if ($Suffix -eq 'k') { $v *= 1000 } elseif ($Suffix -eq 'M') { $v *= 1000000 }
+    [long][Math]::Round($v)
+}
+
+function Update-LocalCoderAiderState {
+    # Folds one output line into the state.
+    param([Parameter(Mandatory)][hashtable]$State, [AllowEmptyString()][string]$Line)
+    $State.Lines++
+    $State.LastEventAt = (Get-Date).ToString('o')
+    [void]$State.Output.AppendLine($Line)
+    if ($Line -match '^Applied edit to (.+)$') { $State.Edits++; $State.LastEdit = $Matches[1].Trim() }
+    elseif ($Line -match '^Commit [0-9a-f]{7,} ') { $State.Commits++ }
+    elseif ($Line -match '^Tokens: ([\d.]+)([kM]?) sent, ([\d.]+)([kM]?) received') {
+        $State.SentTokens += ConvertFrom-LocalCoderTokenCount $Matches[1] $Matches[2]
+        $State.ReceivedTokens += ConvertFrom-LocalCoderTokenCount $Matches[3] $Matches[4]
+    }
+    elseif ($Line -match '^Retrying in [\d.]+ seconds') {
+        $State.Retries++
+        $out = $State.Output.ToString()
+        $recent = ($out.Substring([Math]::Max(0, $out.Length - 600)) -replace '\s+', ' ')
+        if ($recent -match $script:AiderErrorPatterns['provider-unreachable']) { $State.ConnectionRetries++ }
+    }
+}
+
+function Get-LocalCoderAiderProviderFailure {
+    # A provider error in Aider's output, as a failure, or $null. The text is
+    # whitespace-normalised first because Aider wraps its error lines. Only
+    # consulted when the run produced no commits or Aider failed, so code in
+    # the model's reply cannot trip it on a good run. Pure.
+    param([AllowEmptyString()][string]$Output)
+    $flat = $Output -replace '\s+', ' '
+    foreach ($cat in $script:AiderErrorPatterns.Keys) {
+        if ($flat -match $script:AiderErrorPatterns[$cat]) {
+            $at = $flat.LastIndexOf('litellm.')
+            $detail = if ($at -ge 0) { $flat.Substring($at, [Math]::Min(300, $flat.Length - $at)).Trim() } else { $Matches[0] }
+            $detail = ($detail -replace "\s*(The API provider's servers|Retrying in).*$", '').Trim()
+            $what = switch ($cat) {
+                'provider-auth'        { 'The model server refused the credential' }
+                'context-overflow'     { "The conversation outgrew the model's context window (load it with a larger context, or split the task)" }
+                'provider-unreachable' { 'Aider could not reach the model server' }
+            }
+            return New-LocalCoderFailure $cat "${what}: $detail"
+        }
+    }
+    $null
+}
+
+function Get-LocalCoderAiderFailure {
+    # Classifies one streamed Aider run. Returns @{ Failure; NoChange }:
+    # Failure when the process itself failed, NoChange as the reason to give
+    # if git then shows no commits. Pure.
+    param([Parameter(Mandatory)][hashtable]$State, [Parameter(Mandatory)]$Run, [AllowEmptyString()][string]$EditFormat,
+          [int]$TimeoutSeconds = 0, [int]$StallSeconds = 0)
+    $out = $State.Output.ToString()
+    $fail = $null
+    if ($Run.TimedOut) { $fail = New-LocalCoderFailure 'worker-timeout' "The worker exceeded $($TimeoutSeconds)s and was killed after $($State.Lines) line(s) of output and $($State.Edits) applied edit(s)." }
+    elseif ($Run.Stalled) { $fail = New-LocalCoderFailure 'worker-stalled' "Aider printed nothing for $($StallSeconds)s and was killed. The model server may have hung mid-reply." }
+    elseif ($Run.Aborted) {
+        $p = Get-LocalCoderAiderProviderFailure -Output $out
+        $why = if ($p) { $p.Reason } else { 'Aider kept retrying a failing request.' }
+        $fail = New-LocalCoderFailure 'provider-unreachable' "Stopped after $($State.ConnectionRetries) connection retries ($($Run.Aborted)). $why"
+    }
+    elseif ($Run.ExitCode -ne 0) {
+        $fail = Get-LocalCoderAiderProviderFailure -Output $out
+        if (-not $fail) {
+            $last = @(($out + "`n" + "$($Run.StdErr)") -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            $fail = New-LocalCoderFailure 'worker-crash' "Aider exited $($Run.ExitCode): $(Get-LocalCoderFirstLine "$last" 300)"
+        }
+    }
+    $noChange = Get-LocalCoderAiderProviderFailure -Output $out
+    if (-not $noChange) { $noChange = New-LocalCoderFailure 'no-changes' (Get-LocalCoderNoCommitReason -Output $out -EditFormat $EditFormat -ExitCode $Run.ExitCode) }
+    [pscustomobject]@{ Failure = $fail; NoChange = $noChange }
 }
 
 function New-LocalCoderWorkerPrompt {

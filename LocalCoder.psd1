@@ -15,6 +15,7 @@
         'Test-LocalCoderProject'
         'Unregister-LocalCoderProject'
         'Get-LocalCoderProject'
+        'Get-LocalCoderStatus'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

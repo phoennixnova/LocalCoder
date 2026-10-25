@@ -126,4 +126,5 @@ $lmStudioTest = {
 Register-LocalCoderProvider -Kind 'lmstudio' -Guarantee 'resident' -Test $lmStudioTest `
     -AiderModel { param($ProviderConfig) "openai/$($ProviderConfig['Model'])" } `
     -DriverEnv { param($ProviderConfig, $ApiKey) @{ OPENAI_API_BASE = $ProviderConfig['BaseUrl']; OPENAI_API_KEY = $ApiKey } } `
+    -GooseEnv { param($ProviderConfig, $ApiKey) @{ GOOSE_PROVIDER = 'lmstudio'; LMSTUDIO_HOST = (Get-LocalCoderLmStudioRoot $ProviderConfig['BaseUrl']); LMSTUDIO_API_KEY = $ApiKey } } `
     -Description 'LM Studio local server; read-only load state and loaded context via /api/v1/models'

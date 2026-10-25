@@ -42,6 +42,9 @@ So:
 3. **Every file the inference driver needs is passed by absolute path** from
    tool-side storage — its config, model settings, model metadata, and any
    read-only context file. None of them live in the project.
+   Goose has no such files to pass: it is driven by environment variables and
+   flags, with `GOOSE_PATH_ROOT` pointing its config, sessions and logs at
+   tool-side state and `--no-profile` ignoring any Goose config it finds.
 4. **The driver must not edit the project's `.gitignore`.** Aider does this by
    default; `--no-gitignore` stops it. Verify this against a scratch repo rather
    than trusting it.
@@ -106,7 +109,7 @@ State lives in git and GitHub Issue labels. There is no database.
 | Claimed | branch `localcoder/task-<n>` exists |
 | Done (worker side) | that branch has commits AND touches nothing protected AND tests pass |
 | Awaiting review | issue carries `agent:review`, PR open |
-| Failed worker-side | issue carries `agent:blocked`, with a comment naming which gate failed |
+| Failed worker-side | issue carries `agent:blocked`, with a comment naming the failure category |
 
 Labels: `agent:queued`, `agent:claimed`, `agent:review`, `agent:blocked`.
 
@@ -165,10 +168,23 @@ instead of a SEARCH/REPLACE edit, and Aider drops it and exits 0. So a task
 whose Files include one not in HEAD runs with `--edit-format whole`, and a
 zero-commit run whose model did reply says the reply missed the edit format.
 
+Goose does not commit at all. LocalCoder commits whatever it left in the
+worktree, then applies the same count, so "Goose said it was done" is never
+taken as done either.
+
 ### 7. A hard timeout wraps the worker
 
 Guards the tool-call hang class. A stuck worker is killed and the issue moves to
 `agent:blocked` rather than wedging the queue.
+
+Both workers stream their output (Goose its events, Aider its reply), which
+adds a stall timeout: no output for `WorkerStallSeconds` and the worker is
+killed as `worker-stalled`, without waiting out the full timeout. A hung model
+server mid-reply is the common cause. A partial line counts as output.
+
+A dead server is the opposite case: Aider retries it with backoff and keeps
+printing, so it never stalls. After four connection retries in a row LocalCoder
+stops it as `provider-unreachable` instead of waiting out the timeout.
 
 ### 8. Protected paths are checked before tests run
 
@@ -228,6 +244,21 @@ never its issue number. Looking it up by head branch is the only correct way.
 - `Select-String` has no `-Recurse`. That is `Get-ChildItem`.
 - A function with a `param()` block cannot collect dash-prefixed tokens like
   `--label` positionally; a bare `$args` function can.
+- `$null` passed to a .NET `string` parameter arrives as `""`, not null:
+  `[IO.File]::Replace($a, $b, $null)` throws. Pass `[NullString]::Value`.
+
+### 16. One retry, with the failure fed back, and only when it can help
+
+Worker through tests is one attempt. A failure in a retryable category
+(`tests`, `no-changes`, `turn-limit`, `worker-stalled`, `worker-crash`,
+`protected-path`) gets at most `WorkerRetries` (0 or 1) more attempts, whose
+prompt carries the failure. After `tests` the commits stay and the model is
+asked to fix them; after anything else the worktree is reset to
+`origin/<base>` first, so a rejected diff never leaks into the retry. Machine
+failures (server down, bad key, context overflow, setup) and timeouts do not
+retry: the same attempt would fail the same way, or has already spent the whole
+budget. Every blocked task names one failure category, in the issue comment and
+in `status.json`.
 
 ## Exit codes
 

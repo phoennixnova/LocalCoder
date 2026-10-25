@@ -11,6 +11,9 @@ $script:ConfigDefaults = [ordered]@{
     TestCommand          = ''
     TestTimeoutSeconds   = 1800
     WorkerTimeoutSeconds = 1800
+    WorkerStallSeconds   = 600      # no worker output for this long = stalled, killed
+    WorkerRetries        = 1        # extra attempts after a retryable failure (0 or 1)
+    Worker               = 'aider'  # 'aider' | 'goose'
     PollSeconds          = 30
     AutoDelegate         = $false   # Claude may hand tasks to the local model unasked
     ProtectedPaths       = @('.gitignore', '.gitattributes')
@@ -35,7 +38,15 @@ $script:ConfigDefaults = [ordered]@{
         MapTokens  = 1024
         ExtraArgs  = @()
     }
+    Goose                = [ordered]@{
+        Exe        = 'goose'
+        MaxTurns   = 50
+        Extensions = @('developer')
+        ExtraArgs  = @()
+    }
 }
+
+$script:WorkerKinds = @('aider', 'goose')
 
 $script:RequiredConfigKeys = @('RepoRoot', 'TestCommand', 'Provider')
 
@@ -119,10 +130,27 @@ function Test-LocalCoderConfig {
         $errs.Add("'AutoDelegate' must be `$true or `$false")
     }
 
-    foreach ($k in 'SetupTimeoutSeconds', 'TestTimeoutSeconds', 'WorkerTimeoutSeconds', 'PollSeconds') {
+    foreach ($k in 'SetupTimeoutSeconds', 'TestTimeoutSeconds', 'WorkerTimeoutSeconds', 'WorkerStallSeconds', 'PollSeconds') {
         $v = $Config[$k]
         if (-not ($v -is [int] -or $v -is [long]) -or $v -le 0) { $errs.Add("'$k' must be a positive integer (got '$v')") }
     }
+    $wr = $Config['WorkerRetries']
+    if (-not ($wr -is [int] -or $wr -is [long]) -or $wr -lt 0 -or $wr -gt 1) { $errs.Add("'WorkerRetries' must be 0 or 1 (got '$wr')") }
+    if ($script:WorkerKinds -notcontains "$($Config['Worker'])") {
+        $errs.Add("'Worker' '$($Config['Worker'])' is not supported. Use one of: $($script:WorkerKinds -join ', ')")
+    }
+    $g = $Config['Goose']
+    if ($g -is [System.Collections.IDictionary]) {
+        $mt = $g['MaxTurns']
+        if (-not ($mt -is [int] -or $mt -is [long]) -or $mt -le 0) { $errs.Add("'Goose.MaxTurns' must be a positive integer (got '$mt')") }
+        if (-not $g['Exe']) { $errs.Add("'Goose.Exe' must name the goose executable") }
+        foreach ($e in @($g['Extensions'])) {
+            if (-not ($e -is [string]) -or $e -notmatch '^[A-Za-z0-9_\-]+$') { $errs.Add("'Goose.Extensions' entries must be builtin extension names (got '$e')"); break }
+        }
+    } elseif ($Config.Contains('Goose')) {
+        $errs.Add("'Goose' must be a table")
+    }
+
     foreach ($k in 'BaseBranch', 'BranchPrefix') {
         if (-not ($Config[$k] -is [string]) -or -not $Config[$k]) { $errs.Add("'$k' must be a non-empty string") }
     }
